@@ -81,3 +81,4 @@ departed_utc,landed_utc,country,item,method,flight_s,hint,hint_kind,shelf_at_lan
 2026-12-01T02:07:27+00:00,2026-12-01T02:24:27+00:00,mex,Jaguar Plushie,Airstrip,1020,no,,empty,0,2026-12-01T02:26:15+00:00
 2026-12-01T02:47:01+00:00,2026-12-01T05:30:01+00:00,chi,Panda Plushie,Airstrip,9780,no,,in_stock,1418,
 2026-12-01T08:24:13+00:00,2026-12-01T11:03:13+00:00,chi,Panda Plushie,Airstrip,9540,no,,in_stock,1039,
+2026-12-01T23:03:15+00:00,2026-12-02T01:48:15+00:00,chi,Panda Plushie,Airstrip,9900,no,,in_stock,875,
