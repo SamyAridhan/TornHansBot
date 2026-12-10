@@ -49,6 +49,7 @@ DEFAULTS: dict = {
         "routes": {code: {"enabled": code == "chi", "item": item}
                    for code, item in DEFAULT_ROUTE_ITEMS.items()},
     },
+    "xanax": {"on": True},           # Japan Xanax run pings (jobs/xanax.py)
     "oc": {"on": True},
     "digest": {"on": True, "time": "08:30"},
     "chart": {"on": True},           # Sundays 09:00
@@ -76,6 +77,7 @@ SPEC: dict = {
     "ll": ("landing.lead", "Buzz before landing", [30, 60, 90, 120]),
     "da": ("depart.on", "'Leave now' alerts", "toggle"),
     "lh": ("landing.home", "'Back in Torn' ping", "toggle"),
+    "xr": ("xanax.on", "💊 Japan Xanax run pings", "toggle"),
     # Daily & weekly
     "dg": ("digest.on", "Morning digest", "toggle"),
     "dt": ("digest.time", "Digest time",
@@ -91,7 +93,7 @@ SPEC: dict = {
 PAGES: dict = {
     "alerts": ("🔔 Alerts", ["ef", "em", "eo", "nf", "no", "hf",
                             "dc", "mc", "bc", "ho", "ja", "ms"]),
-    "travel": ("✈️ Travel", ["lb", "ll", "lh", "da"]),
+    "travel": ("✈️ Travel", ["lb", "ll", "lh", "da", "xr"]),
     "daily": ("📅 Daily & weekly", ["dg", "dt", "wc", "oc", "pn"]),
     "quiet": ("🌙 Quiet hours", ["qh", "qw"]),
 }

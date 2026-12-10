@@ -1,0 +1,368 @@
+"""Japan Xanax runs: when to leave, what to pack, and pings while you wait.
+
+How Xanax stock behaves (3 weeks of community data, Nov-Dec 2026):
+  * it sells out 1-5 min after a restock (Japan is busy),
+  * it restocks ~2h after selling out (109-131 min, p5-p95) — tight,
+  * so a cycle is ~2h05; the Japan flight (2h29 by airstrip) is longer.
+
+You can't land exactly on a restock that far ahead, but you can WAIT abroad
+(parked in hospital with a wrong-type blood bag, so your cash is safe). So we
+aim to land ~25 min before the predicted restock. Replaying this job over 2
+weeks of real Japan restocks: median wait ~23 min, 92% within 45 min (all
+inside the ~1h hospital stay), 4% miss it — vs ~65 min leaving at random.
+Landing later (12 min early) waited less on paper but missed 4x as often,
+and a miss costs a full ~2h cycle.
+
+Pings (all skipped while you're asleep):
+  home     heads-up 15 min before the leave time (pack list, cash, margin),
+           then "leave now";
+  flying   ~4 min before landing: in stock -> skip the bags and buy fast;
+           empty -> use the bags now, next restock ~HH:MM;
+  abroad   "restock due" ~5 min before, and "back in stock" when it lands.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Optional
+
+from .. import config as C
+from ..core import stats, travel
+from ..core.fmt import clock, fmt_duration_compact as dur
+
+CODE = "jap"
+NEEDLE = "xanax"
+ITEM_ID = "206"
+SLOTS = 17                      # your carry capacity
+DEFAULT_FLIGHT = 149 * 60       # Japan by airstrip (2h29)
+DEFAULT_DELAY = 120 * 60        # sold out -> restock
+MIN_DELAY, MAX_DELAY = 90 * 60, 170 * 60
+BLIP = 30 * 60                  # "restocked" sooner than this after a sell-out = feed noise
+SELL_OUT = 4 * 60               # restock -> sold out again
+LAND_EARLY = 25 * 60            # land this long before the restock, then wait
+HEADS_UP = 15 * 60
+PRELAND = 4 * 60                # pre-landing advice this long before touchdown
+DUE_LEAD = 5 * 60               # abroad: "restock due" this long before
+GRACE = 3 * 60                  # still send "leave now" if we're this late
+SAME_CYCLE = 45 * 60            # two targets closer than this are the same restock
+MAX_CYCLES = 3                  # don't project further than this many restocks
+PRICE_TTL = 30 * 60
+HOSPITAL = 60 * 60              # a wrong-type blood bag hospitalises you ~1h
+
+
+# --------------------------------------------------------------------------
+# Tracking + prediction (pure)
+# --------------------------------------------------------------------------
+def observe(st: dict, qty: int, now: float) -> Optional[str]:
+    """Feed one live reading. Returns "sold_out" / "restocked" when one happened."""
+    prev, prev_at = st.get("qty"), st.get("at")
+    ev = None
+    if prev is not None and prev_at is not None:
+        mid = now - min(now - prev_at, 60) / 2
+        if qty == 0 and prev > 0:
+            st["zero_at"] = mid
+            ev = "sold_out"
+        elif qty > 0 and prev == 0:
+            z = st.get("zero_at")
+            if z and mid - z < BLIP:
+                st["zero_at"] = None             # brief zero in the feed, not a sell-out
+            else:
+                if z and MIN_DELAY <= mid - z <= MAX_DELAY:
+                    st["delays"] = (st.get("delays", []) + [int(mid - z)])[-12:]
+                st["zero_at"] = None
+                st["restock_at"] = mid
+                ev = "restocked"
+    st["qty"], st["at"] = qty, now
+    return ev
+
+
+def bootstrap(st: dict, model: dict, qty: int) -> None:
+    """Fresh state (or after a long gap): seed the last sell-out / restock from
+    the community model so the first leave time doesn't wait for a full cycle."""
+    if st.get("zero_at") or st.get("restock_at"):
+        return
+    e = (((model or {}).get("items") or {}).get(CODE) or {}).get(ITEM_ID) or {}
+    last, sold = e.get("last"), e.get("soldOut")
+    if qty == 0 and sold and (not last or sold >= last):
+        st["zero_at"] = float(sold)
+    elif last:
+        st["restock_at"] = float(last)
+
+
+def delay(st: dict) -> int:
+    d = sorted(st.get("delays") or [])
+    return d[len(d) // 2] if len(d) >= 3 else DEFAULT_DELAY
+
+
+def restocks(st: dict, qty: int, now: float) -> list:
+    """Predicted upcoming restocks, soonest first ([] if we can't tell)."""
+    d = delay(st)
+    if qty == 0 and st.get("zero_at"):
+        first = st["zero_at"] + d
+    elif qty > 0 and st.get("restock_at") and now - st["restock_at"] < 60 * 60:
+        first = st["restock_at"] + SELL_OUT + d       # gone in minutes, then ~2h
+    else:
+        return []
+    while first < now - 20 * 60:                     # missed sightings: roll forward
+        first += SELL_OUT + d
+    return [int(first + k * (SELL_OUT + d)) for k in range(MAX_CYCLES)]
+
+
+def leave_plan(st: dict, qty: int, now: float, flight: int) -> Optional[dict]:
+    """Next catchable restock and when to take off for it."""
+    for i, r in enumerate(restocks(st, qty, now)):
+        leave = r - LAND_EARLY - flight
+        if leave >= now - GRACE:
+            return {"restock": r, "leave": int(leave), "land": int(leave + flight),
+                    "cycles": i + 1, "sold_at": st.get("zero_at")}
+    return None
+
+
+def cash_needed(cost: int) -> int:
+    """17 x price, plus 0.5% slack, rounded up to the next $100K."""
+    return int(math.ceil(SLOTS * cost * 1.005 / 100_000) * 100_000)
+
+
+# --------------------------------------------------------------------------
+# Live data
+# --------------------------------------------------------------------------
+def _item(ctx) -> Optional[dict]:
+    return travel.find_item(ctx.feeds.stock() or {}, CODE, NEEDLE)
+
+
+def _flight(ctx) -> int:
+    fl = travel.flight_estimate(ctx.store["travel"].get("flights") or {}, CODE)
+    return int(fl["sec"]) if fl else DEFAULT_FLIGHT
+
+
+def _market_low(ctx) -> Optional[int]:
+    p = ctx.store["xanax"].setdefault("price", {})
+    if p.get("low") and ctx.now() - p.get("at", 0) < PRICE_TTL:
+        return p["low"]
+    try:
+        low = stats.parse_market(ctx.torn.market(ITEM_ID))
+    except Exception as e:  # noqa: BLE001 — optional extra, never block the ping
+        ctx.log(f"xanax: market read failed ({e})")
+        return p.get("low")
+    if low:
+        p.update(low=int(low), at=ctx.now())
+    return low
+
+
+def _cash_on_hand(ctx) -> Optional[int]:
+    try:
+        raw = ctx.torn.user("money") or {}
+        return int(float(raw.get("money_onhand") or 0))
+    except Exception as e:  # noqa: BLE001
+        ctx.log(f"xanax: money read failed ({e})")
+        return None
+
+
+def _snapshot_travel(ctx) -> tuple:
+    tv = (ctx.snapshot or {}).get("travel") or {}
+    return travel.code_for(tv.get("destination", "")), int(tv.get("time_left") or 0)
+
+
+# --------------------------------------------------------------------------
+# Messages
+# --------------------------------------------------------------------------
+def headsup_text(pl: dict, now: float, tz: int, cost: int, cash: Optional[int],
+                 low: Optional[int]) -> str:
+    need = cash_needed(cost) if cost else None
+    lines = [f"💊 <b>Japan Xanax run — leave at {clock(pl['leave'], tz)}</b> "
+             f"(in {dur(int(pl['leave'] - now))})",
+             f"Land ~{clock(pl['land'], tz)} · restock ~{clock(pl['restock'], tz)} "
+             f"(±15 min) · wait it out in hospital.",
+             "", "<b>Pack:</b>",
+             "• 1 <b>Empty Blood Bag</b>",
+             "• 1 <b>wrong-type</b> blood bag",
+             "• revives <b>OFF</b>"]
+    if need:
+        cash_note = ""
+        if cash is not None:
+            cash_note = (f" — you have ${cash:,} on hand ✅" if cash >= need
+                         else f" — you have ${cash:,} on hand, <b>withdraw the rest</b>")
+        lines.append(f"• <b>${need:,}</b> cash ({SLOTS} × ${cost:,}){cash_note}")
+    if low and cost:
+        each = low - cost
+        warn = " ⚠️ thin today" if each < 40_000 else ""
+        lines.append(f"\n📈 Torn price ~${low:,} → ~<b>${each * SLOTS:,}</b> profit "
+                     f"(${each:,}/pill){warn}")
+    return "\n".join(lines)
+
+
+def leave_text(pl: dict, now: float, tz: int, cost: int) -> str:
+    late = int(now - pl["leave"])
+    tag = f" <i>({late // 60} min late)</i>" if late >= 60 else ""
+    cash = f" + ${cash_needed(cost):,}" if cost else ""
+    return (f"🛫 <b>Leave for Japan now!</b>{tag}\n"
+            f"Land ~{clock(pl['land'], tz)}, Xanax restock ~{clock(pl['restock'], tz)}.\n"
+            f"Empty Blood Bag + wrong-type bag{cash} packed?")
+
+
+def preland_text(qty: int, nxt: Optional[int], tl: int, now: float, tz: int) -> str:
+    mins = max(1, round(tl / 60))
+    if qty > 0:
+        return (f"✈️ <b>Landing in Japan in ~{mins} min — Xanax IN STOCK ({qty:,})</b>\n"
+                f"Skip the bags: land and buy fast (the 2 bags use 2 slots, so 15).")
+    if nxt:
+        wait = int(nxt - (now + tl))
+        when = f"Next restock ~{clock(nxt, tz)} (~{dur(max(wait, 0))} after you land)."
+        if wait > HOSPITAL:
+            when += " Hospital lasts ~1h, so you may be out before it — that's fine."
+    else:
+        when = "I can't tell the next restock yet."
+    return (f"🩸 <b>Landing in Japan in ~{mins} min — Xanax is empty</b>\n{when}\n"
+            f"Now: use the <b>Empty Blood Bag</b>, then the <b>wrong-type bag</b> → you "
+            f"land in hospital, safe. I'll ping you ~5 min before it restocks.")
+
+
+def due_text(r: int, tz: int) -> str:
+    return (f"⏰ <b>Xanax restock due ~{clock(r, tz)}</b> — open the Japan shop and keep "
+            f"refreshing. The moment it appears: use <b>your own</b> blood bag → buy "
+            f"{SLOTS} → fly home.")
+
+
+def back_text(qty: int) -> str:
+    return (f"🟢 <b>Xanax back in stock in Japan!</b> {qty:,} on the shelf — your own "
+            f"blood bag → buy {SLOTS} → fly home. It sells out in ~1–5 min.")
+
+
+# --------------------------------------------------------------------------
+# Job
+# --------------------------------------------------------------------------
+def _fired_for(fired: dict, kind: str, target: int) -> bool:
+    prev = fired.get(kind)
+    return bool(prev) and abs(prev - target) < SAME_CYCLE
+
+
+def run(ctx) -> float:
+    st = ctx.store["xanax"]
+    now = ctx.now()
+    it = _item(ctx)
+    if not it:
+        return C.STOCK_POLL
+    qty = int(it.get("qty") or 0)
+    ev = observe(st, qty, now)
+    bootstrap(st, ctx.feeds.model(), qty)
+    if not (ctx.settings.get("xanax") or {}).get("on"):
+        return C.STOCK_POLL
+    fired = st.setdefault("fired", {})
+    code, tl = _snapshot_travel(ctx)
+    waits = [C.STOCK_POLL]
+
+    # ---- flying to Japan: what to do before touchdown ------------------
+    if code == CODE and tl > 0:
+        arrival = int(now + tl)
+        if tl <= PRELAND:
+            if not _fired_for(fired, "preland", arrival) and not ctx.asleep():
+                fired["preland"] = arrival
+                nxt = next(iter(restocks(st, qty, now + tl)), None)
+                ctx.send(preland_text(qty, nxt, tl, now, ctx.tz))
+        else:
+            waits.append(tl - PRELAND)
+        return max(5, min(waits))
+
+    # ---- in Japan: restock due / back in stock --------------------------
+    if code == CODE:
+        if ev == "restocked":
+            if not ctx.asleep():
+                ctx.send(back_text(qty))
+            fired["due"] = int(now)
+        elif qty == 0:
+            nxt = next(iter(restocks(st, qty, now)), None)
+            if nxt:
+                if nxt - now <= DUE_LEAD:
+                    if not _fired_for(fired, "due", nxt) and not ctx.asleep():
+                        fired["due"] = nxt
+                        ctx.send(due_text(nxt, ctx.tz))
+                else:
+                    waits.append(nxt - DUE_LEAD - now)
+        return max(5, min(waits))
+
+    if code or tl > 0:
+        return C.STOCK_POLL             # flying/abroad elsewhere: no Japan pings
+
+    # ---- home: heads-up, then leave now ---------------------------------
+    pl = leave_plan(st, qty, now, _flight(ctx))
+    if not pl:
+        return C.STOCK_POLL
+    target, cost = pl["restock"], int(it.get("cost") or 0)
+    if now >= pl["leave"] - 5:
+        if now - pl["leave"] <= GRACE and not _fired_for(fired, "leave", target):
+            fired["leave"] = target
+            if not ctx.asleep():
+                ctx.send(leave_text(pl, now, ctx.tz, cost))
+        return C.STOCK_POLL
+    if now >= pl["leave"] - HEADS_UP:
+        if not _fired_for(fired, "headsup", target):
+            fired["headsup"] = target
+            if not ctx.asleep():
+                ctx.send(headsup_text(pl, now, ctx.tz, cost, _cash_on_hand(ctx),
+                                      _market_low(ctx)))
+        waits.append(pl["leave"] - 5 - now)
+    else:
+        waits.append(pl["leave"] - HEADS_UP - now)
+    return max(5, min(waits))
+
+
+# --------------------------------------------------------------------------
+# Read-only views (Home line, /xanax, landing buzz)
+# --------------------------------------------------------------------------
+def home_line(ctx) -> Optional[str]:
+    if not (ctx.settings.get("xanax") or {}).get("on"):
+        return None
+    it = _item(ctx)
+    if not it:
+        return None
+    now = ctx.now()
+    pl = leave_plan(ctx.store["xanax"], int(it.get("qty") or 0), now, _flight(ctx))
+    if not pl:
+        return None
+    left = int(pl["leave"] - now)
+    return (f"💊 Xanax run: leave <b>{clock(pl['leave'], ctx.tz)}</b> "
+            f"({'now' if left <= 60 else 'in ' + dur(left)})")
+
+
+def stock_line(ctx) -> str:
+    it = _item(ctx)
+    if not it:
+        return ""
+    qty = int(it.get("qty") or 0)
+    if qty > 0:
+        return f"💊 Xanax: <b>{qty:,}</b> on the shelf — buy fast"
+    nxt = next(iter(restocks(ctx.store["xanax"], 0, ctx.now())), None)
+    return "💊 Xanax: empty" + (f" — restock ~{clock(nxt, ctx.tz)}" if nxt else "")
+
+
+def status_text(ctx) -> str:
+    """/xanax: everything about the next run on one screen."""
+    it = _item(ctx)
+    if not it:
+        return "💊 Japan Xanax: no stock data right now — try again in a minute."
+    st, now, tz = ctx.store["xanax"], ctx.now(), ctx.tz
+    qty, cost = int(it.get("qty") or 0), int(it.get("cost") or 0)
+    lines = [f"💊 <b>Japan Xanax</b> — ${cost:,} each, "
+             + (f"<b>{qty:,}</b> on the shelf" if qty else "sold out")]
+    if st.get("zero_at") and not qty:
+        lines.append(f"Sold out {clock(st['zero_at'], tz)}")
+    elif st.get("restock_at"):
+        lines.append(f"Last restock {clock(st['restock_at'], tz)}")
+    nxt = restocks(st, qty, now)
+    if nxt:
+        lines.append("Next restocks ~" + ", ~".join(clock(r, tz) for r in nxt[:3]))
+    pl = leave_plan(st, qty, now, _flight(ctx))
+    if pl:
+        lines += ["", f"🛫 <b>Leave {clock(pl['leave'], tz)}</b> "
+                      f"(in {dur(max(int(pl['leave'] - now), 0))}) → land ~{clock(pl['land'], tz)}, "
+                      f"restock ~{clock(pl['restock'], tz)}"]
+    else:
+        lines.append("\nLeave time: waiting for the next sell-out to time it.")
+    if cost:
+        lines.append(f"💰 Bring ${cash_needed(cost):,} ({SLOTS} × ${cost:,})")
+    lines += ["🎒 Empty Blood Bag + wrong-type bag · revives off",
+              f"<i>Restock ≈ {delay(st) // 60} min after it sells out"
+              f"{'' if len(st.get('delays') or []) >= 3 else ' (community data)'}.</i>"]
+    if not (ctx.settings.get("xanax") or {}).get("on"):
+        lines.append("🔕 Xanax pings are off (Settings → Travel).")
+    return "\n".join(lines)

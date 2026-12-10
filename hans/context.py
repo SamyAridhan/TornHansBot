@@ -130,6 +130,13 @@ class Ctx:
                              f"({'now' if left <= 60 else 'in ' + dur(left)})")
         except Exception as e:  # noqa: BLE001
             self.log(f"home extras (travel): {e}")
+        try:
+            from .jobs import xanax
+            line = xanax.home_line(self)
+            if line:
+                lines.append(line)
+        except Exception as e:  # noqa: BLE001
+            self.log(f"home extras (xanax): {e}")
         ready = self.store["oc"].get("ready")
         if ready and ready > now:
             lines.append(f"⚔️ OC ready {clock(ready, self.tz)} (in {dur(int(ready - now))})")

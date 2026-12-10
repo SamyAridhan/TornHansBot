@@ -46,6 +46,8 @@ def watch_abroad(ctx) -> None:
     if not code or tv.get("time_left", 0) > 0:
         st.pop("abroad_watch", None)               # home, or still in the air
         return
+    if code == "jap" and (ctx.settings.get("xanax") or {}).get("on"):
+        return                                     # Japan = Xanax run: jobs/xanax.py pings
     w = st.get("abroad_watch")
     if not w or w.get("code") != code:
         w = st["abroad_watch"] = {"code": code, "empty": False, "pinged": False}

@@ -10,6 +10,7 @@ Layout of hans_state.json:
   landing   armed landing: arrival epoch, dest, alerted
   travel    learned flights, restock cycles, depart alerts already sent
   oc        ready epoch, source (auto/manual), reminders fired
+  xanax     Japan Xanax sell-out/restock tracker + pings already sent
 
 Saves are atomic (write temp file, then rename) so a crash mid-write can never
 leave a half-written file that loses everything.
@@ -24,7 +25,7 @@ from typing import Optional
 from . import settings as settings_mod
 
 SCHEMA_VERSION = 1
-SECTIONS = ("settings", "tg", "bars", "schedule", "landing", "travel", "oc", "invest")
+SECTIONS = ("settings", "tg", "bars", "schedule", "landing", "travel", "oc", "invest", "xanax")
 
 # legacy file -> what it held (for migration)
 LEGACY_FILES = ("state.json", "schedule_state.json", "commands_state.json",

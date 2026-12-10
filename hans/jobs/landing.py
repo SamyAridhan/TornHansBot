@@ -83,6 +83,10 @@ def stock_line(ctx, b: dict) -> str:
     b["stock_at"] = now
     try:
         code = travel.code_for(b.get("dest", ""))
+        if code == "jap" and (ctx.settings.get("xanax") or {}).get("on"):
+            from . import xanax
+            b["stock_line"] = xanax.stock_line(ctx)
+            return b["stock_line"]
         plans, _ok = ctx.plans([code]) if code else ([], False)
         b["stock_line"] = V.stock_status(plans[0], now, ctx.tz) if plans else ""
     except Exception as e:  # noqa: BLE001

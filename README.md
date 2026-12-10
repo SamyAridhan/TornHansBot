@@ -24,7 +24,7 @@ What arrives on its own:
 - **Leave now** — for watched countries, at the exact minute to take off so you land ~2 min after a restock.
 - **OC reminders**, **morning digest** (08:30) and a **Sunday growth chart**.
 
-Typed shortcuts still work: `/status`, `/stock china`, `/price 206`, `/oc in 12h`, `/oc 21/10 14:00`, `/watch mexico on`, `/testland`, `/help`.
+Typed shortcuts still work: `/status`, `/xanax` (Japan Xanax run: leave time, pack list, cash), `/stock china`, `/price 206`, `/oc in 12h`, `/oc 21/10 14:00`, `/watch mexico on`, `/testland`, `/help`.
 
 ## Setup (one time)
 

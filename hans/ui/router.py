@@ -18,6 +18,7 @@ COMMANDS = [
     ("status", "Bars, cooldowns, travel right now"),
     ("travel", "Stock, restock & when to leave"),
     ("stock", "One country: /stock china"),
+    ("xanax", "Japan Xanax run: when to leave"),
     ("oc", "OC time & reminders: /oc in 12h"),
     ("stats", "Battle stats"),
     ("settings", "Turn alerts on/off"),
@@ -26,9 +27,9 @@ COMMANDS = [
 
 _ALIASES = {"start": "menu", "home": "menu", "status": "menu", "next": "next",
             "buzz": "testland", "sample": "preview", "test": "preview",
-            "set": "settings", "config": "settings"}
+            "set": "settings", "config": "settings", "xan": "xanax", "xanny": "xanax"}
 _KNOWN = {"menu", "next", "travel", "stock", "oc", "stats", "settings", "help",
-          "price", "watch", "testland", "preview"}
+          "price", "watch", "testland", "preview", "xanax"}
 # old inline buttons still on earlier messages
 _LEGACY_DATA = {"status": "nav:home", "stats": "nav:stats", "next": "nav:next",
                 "help": "nav:help", "ack_landing": "ack"}
@@ -210,6 +211,9 @@ def on_command(ctx, cmd: Optional[str], arg: str) -> None:
         if want not in ("on", "off") or (want == "on") != bool(r.get("enabled")):
             ctx.toggle_route(code)
         show(ctx, f"stk:{code}")
+    elif cmd == "xanax":
+        from ..jobs import xanax
+        ctx.send(xanax.status_text(ctx), K.HOME)
     elif cmd == "oc":
         _oc(ctx, arg)
     elif cmd == "price":

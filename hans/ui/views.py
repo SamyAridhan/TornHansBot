@@ -19,7 +19,7 @@ HELP = (
     "💪 <b>Stats</b> — battle stats, digest &amp; chart on demand.\n"
     "⚙️ <b>Settings</b> — tap any alert to switch it on/off.\n"
     "\n"
-    "<b>Shortcuts:</b> /status · /stock china · /price 206 · /oc in 12h\n"
+    "<b>Shortcuts:</b> /status · /xanax · /stock china · /price 206 · /oc in 12h\n"
     "\n"
     "<i>I only read your data — you make every move.</i>"
 )
