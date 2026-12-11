@@ -8,8 +8,9 @@ from typing import Optional
 from .. import config as C
 from .. import settings as S
 from ..core import bars, oc as ocm, stats, travel
+from ..core.fmt import local_dt
 from ..core.messages import format_message, preview_samples
-from ..jobs import landing as landing_job, oc as oc_job, schedule
+from ..jobs import landing as landing_job, oc as oc_job, schedule, xanax as xanax_job
 from ..net.torn import TornApiError
 from . import keyboards as K, views as V
 
@@ -17,7 +18,7 @@ COMMANDS = [
     ("menu", "Home screen with all buttons"),
     ("status", "Bars, cooldowns, travel right now"),
     ("travel", "Stock, restock & when to leave"),
-    ("stock", "One country: /stock china"),
+    ("stock", "Xanax stock (or /stock china)"),
     ("xanax", "Japan Xanax run: when to leave"),
     ("oc", "OC time & reminders: /oc in 12h"),
     ("stats", "Battle stats"),
@@ -66,6 +67,9 @@ def render(ctx, screen: str) -> tuple[str, dict]:
                 K.travel_menu(ctx.settings["depart"]["routes"]))
     if screen == "log":
         return V.trip_log(ctx.store["travel"].get("trips", []), tz), K.back("travel", "⬅ Travel")
+    if screen == "xan" or (screen == "stk:jap" and xanax_job.enabled(ctx)):
+        return (xanax_job.status_text(ctx) + f"\n<i>Updated {local_dt(now, tz):%H:%M:%S}</i>",
+                K.xanax())
     if screen.startswith("stk:"):
         code = screen[4:]
         plans, _ok = ctx.plans([code])
@@ -212,8 +216,7 @@ def on_command(ctx, cmd: Optional[str], arg: str) -> None:
             ctx.toggle_route(code)
         show(ctx, f"stk:{code}")
     elif cmd == "xanax":
-        from ..jobs import xanax
-        ctx.send(xanax.status_text(ctx), K.HOME)
+        show(ctx, "xan")
     elif cmd == "oc":
         _oc(ctx, arg)
     elif cmd == "price":
@@ -229,9 +232,13 @@ def on_command(ctx, cmd: Optional[str], arg: str) -> None:
 
 def _stock(ctx, arg: str) -> None:
     parts = arg.split()
-    if not parts:
-        show(ctx, "travel")
+    xan = xanax_job.enabled(ctx)
+    if not parts or (xan and arg.strip().lower() in ("japan", "jap", "xanax", "xan",
+                                                     "japan xanax", "jap xanax")):
+        show(ctx, "xan" if xan else "travel")
         return
+    if parts[0].lower() in ("xanax", "xan"):
+        parts = ["japan", "xanax"]
     code = travel.code_for(parts[0])
     if not code:
         ctx.send(f"🤷 Don't know '{parts[0]}'. Try china, mexico, uae…",

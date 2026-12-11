@@ -66,6 +66,13 @@ def travel_menu(routes: dict) -> dict:
     return _kb(rows)
 
 
+def xanax() -> dict:
+    return _kb([
+        [_b("🔄 Refresh", "nav:xan")],
+        [_b("✈️ Travel", "nav:travel"), _b("⬅ Home", "nav:home")],
+    ])
+
+
 def route(code: str, enabled: bool) -> dict:
     return _kb([
         [_b(("🔔 'Leave now' alert: ON" if enabled else "🔕 'Leave now' alert: OFF"),

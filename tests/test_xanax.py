@@ -207,6 +207,29 @@ class ViewsTest(unittest.TestCase):
         self.assertEqual(router.parse_command("xan")[0], "xanax")
         self.assertTrue(any("Xanax run" in ln for ln in ctx.home_extras()))
 
+    def test_stock_command_shows_xanax(self):
+        ctx, feeds = ctx_with(qty=640)
+        for cmd in ("/stock", "/stock japan", "/stock xanax", "stock"):
+            router.on_command(ctx, *router.parse_command(cmd))
+            text = ctx.tg.texts()[-1]
+            self.assertIn("Japan Xanax", text, cmd)
+            self.assertIn("640", text, cmd)
+        self.assertIn("nav:xan", str(ctx.tg.sent[-1][2]))
+
+    def test_refresh_button_edits_in_place(self):
+        ctx, feeds = ctx_with(qty=0)
+        router.on_callback(ctx, "nav:xan", 77)
+        self.assertTrue(ctx.tg.edits)
+        self.assertIn("Sold out", str(ctx.tg.edits[-1]))
+
+    def test_other_countries_and_items_unchanged(self):
+        ctx, feeds = ctx_with()
+        router.on_command(ctx, *router.parse_command("/stock japan cherry"))
+        self.assertNotIn("Japan Xanax", ctx.tg.texts()[-1])
+        ctx.settings["xanax"]["on"] = False
+        router.on_command(ctx, *router.parse_command("/stock"))
+        self.assertNotIn("Japan Xanax", ctx.tg.texts()[-1])
+
     def test_landing_buzz_shows_xanax_in_japan(self):
         from hans.jobs import landing
         ctx, feeds = ctx_with(qty=0)

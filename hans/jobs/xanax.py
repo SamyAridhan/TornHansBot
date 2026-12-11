@@ -50,6 +50,10 @@ PRICE_TTL = 30 * 60
 HOSPITAL = 60 * 60              # a wrong-type blood bag hospitalises you ~1h
 
 
+def enabled(ctx) -> bool:
+    return bool((ctx.settings.get("xanax") or {}).get("on"))
+
+
 # --------------------------------------------------------------------------
 # Tracking + prediction (pure)
 # --------------------------------------------------------------------------
@@ -342,12 +346,18 @@ def status_text(ctx) -> str:
         return "💊 Japan Xanax: no stock data right now — try again in a minute."
     st, now, tz = ctx.store["xanax"], ctx.now(), ctx.tz
     qty, cost = int(it.get("qty") or 0), int(it.get("cost") or 0)
-    lines = [f"💊 <b>Japan Xanax</b> — ${cost:,} each, "
-             + (f"<b>{qty:,}</b> on the shelf" if qty else "sold out")]
-    if st.get("zero_at") and not qty:
-        lines.append(f"Sold out {clock(st['zero_at'], tz)}")
-    elif st.get("restock_at"):
-        lines.append(f"Last restock {clock(st['restock_at'], tz)}")
+    if qty:
+        shelf = f"🟢 <b>{qty:,}</b> on the shelf — it goes in 1–5 min"
+    elif st.get("zero_at"):
+        shelf = f"🔴 Sold out since {clock(st['zero_at'], tz)}"
+    else:
+        shelf = "🔴 Sold out"
+    upd = int((((ctx.feeds.stock() or {}).get(CODE)) or {}).get("update") or 0)
+    if upd and now - upd < 6 * 3600:
+        shelf += f" <i>(seen {dur(max(int(now - upd), 0))} ago)</i>"
+    lines = [f"💊 <b>Japan Xanax</b> — ${cost:,} each", shelf]
+    if qty and st.get("restock_at"):
+        lines.append(f"Restocked {clock(st['restock_at'], tz)}")
     nxt = restocks(st, qty, now)
     if nxt:
         lines.append("Next restocks ~" + ", ~".join(clock(r, tz) for r in nxt[:3]))
