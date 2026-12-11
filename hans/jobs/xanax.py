@@ -33,7 +33,7 @@ from ..core.fmt import clock, fmt_duration_compact as dur
 CODE = "jap"
 NEEDLE = "xanax"
 ITEM_ID = "206"
-SLOTS = 17                      # your carry capacity
+SLOTS = 18                      # your carry capacity (the 2 blood bags are used up before you buy)
 DEFAULT_FLIGHT = 149 * 60       # Japan by airstrip (2h29)
 DEFAULT_DELAY = 120 * 60        # sold out -> restock
 MIN_DELAY, MAX_DELAY = 90 * 60, 170 * 60
@@ -119,7 +119,7 @@ def leave_plan(st: dict, qty: int, now: float, flight: int) -> Optional[dict]:
 
 
 def cash_needed(cost: int) -> int:
-    """17 x price, plus 0.5% slack, rounded up to the next $100K."""
+    """SLOTS x price, plus 0.5% slack, rounded up to the next $100K."""
     return int(math.ceil(SLOTS * cost * 1.005 / 100_000) * 100_000)
 
 
@@ -204,7 +204,7 @@ def preland_text(qty: int, nxt: Optional[int], tl: int, now: float, tz: int) -> 
     mins = max(1, round(tl / 60))
     if qty > 0:
         return (f"✈️ <b>Landing in Japan in ~{mins} min — Xanax IN STOCK ({qty:,})</b>\n"
-                f"Skip the bags: land and buy fast (the 2 bags use 2 slots, so 15).")
+                f"Skip the bags: land and buy fast (the 2 bags use 2 slots, so {SLOTS - 2}).")
     if nxt:
         wait = int(nxt - (now + tl))
         when = f"Next restock ~{clock(nxt, tz)} (~{dur(max(wait, 0))} after you land)."

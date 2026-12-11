@@ -92,7 +92,7 @@ class PlanTest(unittest.TestCase):
         self.assertIsNone(X.leave_plan({"restock_at": 0}, 300, 10_000, X.DEFAULT_FLIGHT))
 
     def test_cash_needed(self):
-        self.assertEqual(X.cash_needed(706_097), 12_100_000)
+        self.assertEqual(X.cash_needed(706_097), 12_800_000)
 
 
 class HomePingsTest(unittest.TestCase):
@@ -108,7 +108,7 @@ class HomePingsTest(unittest.TestCase):
         X.run(ctx)
         self.assertEqual(len(ctx.tg.sent), 1)
         head = ctx.tg.texts()[0]
-        for bit in ("leave at", "Empty Blood Bag", "wrong-type", "$12,100,000", "OFF"):
+        for bit in ("leave at", "Empty Blood Bag", "wrong-type", "$12,800,000", "OFF"):
             self.assertIn(bit, head)
         ctx.clock.t = leave
         X.run(ctx)
@@ -126,7 +126,7 @@ class HomePingsTest(unittest.TestCase):
         text = ctx.tg.texts()[0]
         self.assertIn("withdraw the rest", text)
         self.assertIn("$830,000", text)
-        self.assertIn("$2,106,351", text)     # (830,000 - 706,097) x 17
+        self.assertIn("$2,230,254", text)     # (830,000 - 706,097) x 18
 
     def test_quiet_when_asleep(self):
         # 1_800_000_000 is 16:00 MYT; move to 03:00 MYT with no recent activity
@@ -203,7 +203,7 @@ class ViewsTest(unittest.TestCase):
         text = ctx.tg.texts()[-1]
         self.assertIn("Japan Xanax", text)
         self.assertIn("Leave", text)
-        self.assertIn("$12,100,000", text)
+        self.assertIn("$12,800,000", text)
         self.assertEqual(router.parse_command("xan")[0], "xanax")
         self.assertTrue(any("Xanax run" in ln for ln in ctx.home_extras()))
 
