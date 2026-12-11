@@ -106,3 +106,4 @@ departed_utc,landed_utc,country,item,method,flight_s,hint,hint_kind,shelf_at_lan
 2026-12-09T23:09:51+00:00,2026-12-10T01:44:51+00:00,chi,Panda Plushie,Airstrip,9300,no,,in_stock,1286,
 2026-12-10T04:33:50+00:00,2026-12-10T07:13:50+00:00,chi,Panda Plushie,Airstrip,9600,no,,in_stock,282,
 2026-12-11T01:39:57+00:00,2026-12-11T04:13:57+00:00,jap,Cherry Blossom,Airstrip,9240,no,,in_stock,9200,
+2026-12-11T07:46:24+00:00,2026-12-11T10:11:24+00:00,jap,Cherry Blossom,Airstrip,8700,no,,empty,0,2026-12-11T10:08:54+00:00
