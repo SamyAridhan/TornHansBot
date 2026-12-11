@@ -163,8 +163,17 @@ def _cash_on_hand(ctx) -> Optional[int]:
 
 
 def _snapshot_travel(ctx) -> tuple:
+    """(country code, seconds until landing) — counted from the arrival time,
+    not the snapshot's time_left, which is as old as the last bars poll."""
     tv = (ctx.snapshot or {}).get("travel") or {}
-    return travel.code_for(tv.get("destination", "")), int(tv.get("time_left") or 0)
+    dest, tl = tv.get("destination", ""), int(tv.get("time_left") or 0)
+    if tl > 0:
+        land = ctx.store["landing"]
+        arr = land.get("arrival") if land.get("dest") == dest else None
+        arr = arr or tv.get("arrival")
+        if arr:
+            tl = max(0, int(float(arr) - ctx.now()))
+    return travel.code_for(dest), tl
 
 
 # --------------------------------------------------------------------------

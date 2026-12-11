@@ -164,6 +164,17 @@ class TripPingsTest(unittest.TestCase):
         self.assertIn("Xanax is empty", ctx.tg.texts()[0])
         self.assertIn("Empty Blood Bag", ctx.tg.texts()[0])
 
+    def test_preland_counts_from_arrival_not_stale_time_left(self):
+        ctx, feeds = ctx_with()
+        sell_out(ctx, feeds)
+        # snapshot polled 3 min ago said 240s; the plane actually lands in 60s
+        ctx.snapshot = {"travel": {"time_left": 240, "destination": "Japan"}}
+        ctx.store["landing"].update(arrival=ctx.now() + 60, dest="Japan")
+        X.run(ctx)
+        self.assertIn("in ~1 min", ctx.tg.texts()[0])
+        ctx.store["landing"].update(arrival=ctx.now() - 5)
+        self.assertEqual(X._snapshot_travel(ctx), ("jap", 0))   # landed = abroad
+
     def test_preland_in_stock_says_skip_bags(self):
         ctx, feeds = ctx_with(qty=900)
         ctx.snapshot = {"travel": {"time_left": 120, "destination": "Japan"}}
