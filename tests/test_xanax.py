@@ -162,6 +162,7 @@ class TripPingsTest(unittest.TestCase):
         X.run(ctx)
         self.assertEqual(len(ctx.tg.sent), 1)
         self.assertIn("Xanax is empty", ctx.tg.texts()[0])
+        self.assertIn("(likely ~", ctx.tg.texts()[0])
         self.assertIn("Empty Blood Bag", ctx.tg.texts()[0])
 
     def test_preland_counts_from_arrival_not_stale_time_left(self):
@@ -193,11 +194,17 @@ class TripPingsTest(unittest.TestCase):
         X.run(ctx)
         X.run(ctx)
         self.assertEqual(len(ctx.tg.sent), 1)
-        self.assertIn("restock due", ctx.tg.texts()[0])
-        ctx.clock.t = z + 121 * MIN
+        self.assertIn("window open", ctx.tg.texts()[0])
+        self.assertIn("17:48–18:12", ctx.tg.texts()[0])
+        ctx.clock.t = z + 133 * MIN          # past the window, still empty
+        X.run(ctx)
+        X.run(ctx)
+        self.assertEqual(len(ctx.tg.sent), 2)
+        self.assertIn("running late", ctx.tg.texts()[1])
+        ctx.clock.t = z + 136 * MIN
         feeds.set(1200)
         X.run(ctx)
-        self.assertIn("back in stock", ctx.tg.texts()[1])
+        self.assertIn("back in stock", ctx.tg.texts()[2])
 
     def test_watch_abroad_leaves_japan_to_xanax(self):
         ctx, feeds = ctx_with()

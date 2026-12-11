@@ -17,8 +17,9 @@ Pings (all skipped while you're asleep):
   home     heads-up 15 min before the leave time (pack list, cash, margin),
            then "leave now";
   flying   ~4 min before landing: in stock -> skip the bags and buy fast;
-           empty -> use the bags now, next restock ~HH:MM;
-  abroad   "restock due" ~5 min before, and "back in stock" when it lands.
+           empty -> use the bags now, next restock window HH:MM–HH:MM;
+  abroad   "window open" when the restock window starts, "running late" if it
+           passes, and "back in stock" when it lands.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ SELL_OUT = 4 * 60               # restock -> sold out again
 LAND_EARLY = 25 * 60            # land this long before the restock, then wait
 HEADS_UP = 15 * 60
 PRELAND = 4 * 60                # pre-landing advice this long before touchdown
-DUE_LEAD = 5 * 60               # abroad: "restock due" this long before
+DUE_LEAD = 12 * 60              # abroad: "window open" when the restock window starts
 GRACE = 3 * 60                  # still send "leave now" if we're this late
 SAME_CYCLE = 45 * 60            # two targets closer than this are the same restock
 MAX_CYCLES = 3                  # don't project further than this many restocks
@@ -122,6 +123,21 @@ def leave_plan(st: dict, qty: int, now: float, flight: int) -> Optional[dict]:
     return None
 
 
+def spread(cycles: int) -> int:
+    """± around a predicted restock: one cycle ahead ~±12 min (sell-out -> restock
+    is 109-131 min, p5-p95); projecting two or more cycles, ~±18 min."""
+    return 12 * 60 if cycles <= 1 else 18 * 60
+
+
+def window(r: int, cycles: int, tz: int, now: Optional[float] = None) -> str:
+    """'12:06–12:30 (likely ~12:18)' — a range, because it is one."""
+    sp = spread(cycles)
+    txt = f"{clock(r - sp, tz)}–{clock(r + sp, tz)} (likely ~{clock(r, tz)})"
+    if now is not None and now > r + sp:
+        txt += " — running late, any minute now"
+    return txt
+
+
 def cash_needed(cost: int) -> int:
     """SLOTS x price, plus 0.5% slack, rounded up to the next $100K."""
     return int(math.ceil(SLOTS * cost * 1.005 / 100_000) * 100_000)
@@ -184,8 +200,8 @@ def headsup_text(pl: dict, now: float, tz: int, cost: int, cash: Optional[int],
     need = cash_needed(cost) if cost else None
     lines = [f"💊 <b>Japan Xanax run — leave at {clock(pl['leave'], tz)}</b> "
              f"(in {dur(int(pl['leave'] - now))})",
-             f"Land ~{clock(pl['land'], tz)} · restock ~{clock(pl['restock'], tz)} "
-             f"(±15 min) · wait it out in hospital.",
+             f"Land ~{clock(pl['land'], tz)} · restock between "
+             f"{window(pl['restock'], pl['cycles'], tz)} · wait it out in hospital.",
              "", "<b>Pack:</b>",
              "• 1 <b>Empty Blood Bag</b>",
              "• 1 <b>wrong-type</b> blood bag",
@@ -209,7 +225,8 @@ def leave_text(pl: dict, now: float, tz: int, cost: int) -> str:
     tag = f" <i>({late // 60} min late)</i>" if late >= 60 else ""
     cash = f" + ${cash_needed(cost):,}" if cost else ""
     return (f"🛫 <b>Leave for Japan now!</b>{tag}\n"
-            f"Land ~{clock(pl['land'], tz)}, Xanax restock ~{clock(pl['restock'], tz)}.\n"
+            f"Land ~{clock(pl['land'], tz)}, Xanax restock between "
+            f"{window(pl['restock'], pl['cycles'], tz)}.\n"
             f"Empty Blood Bag + wrong-type bag{cash} packed?")
 
 
@@ -220,20 +237,26 @@ def preland_text(qty: int, nxt: Optional[int], tl: int, now: float, tz: int) -> 
                 f"Skip the bags: land and buy fast (the 2 bags use 2 slots, so {SLOTS - 2}).")
     if nxt:
         wait = int(nxt - (now + tl))
-        when = f"Next restock ~{clock(nxt, tz)} (~{dur(max(wait, 0))} after you land)."
+        when = (f"Next restock between {window(nxt, 1, tz)} — "
+                f"~{dur(max(wait, 0))} after you land, give or take 12 min.")
         if wait > HOSPITAL:
             when += " Hospital lasts ~1h, so you may be out before it — that's fine."
     else:
         when = "I can't tell the next restock yet."
     return (f"🩸 <b>Landing in Japan in ~{mins} min — Xanax is empty</b>\n{when}\n"
             f"Now: use the <b>Empty Blood Bag</b>, then the <b>wrong-type bag</b> → you "
-            f"land in hospital, safe. I'll ping you ~5 min before it restocks.")
+            f"land in hospital, safe. I'll ping you when the window opens.")
 
 
 def due_text(r: int, tz: int) -> str:
-    return (f"⏰ <b>Xanax restock due ~{clock(r, tz)}</b> — open the Japan shop and keep "
+    return (f"⏰ <b>Xanax restock window open: {window(r, 1, tz)}</b> — open the Japan shop and keep "
             f"refreshing. The moment it appears: use <b>your own</b> blood bag → buy "
             f"{SLOTS} → fly home.")
+
+
+def late_text(r: int, tz: int) -> str:
+    return (f"⌛ <b>Xanax still empty — running late</b> (window was {window(r, 1, tz)}).\n"
+            f"That happens ~1 run in 20. Keep refreshing; I'll ping the moment it's back.")
 
 
 def back_text(qty: int) -> str:
@@ -285,10 +308,15 @@ def run(ctx) -> float:
         elif qty == 0:
             nxt = next(iter(restocks(st, qty, now)), None)
             if nxt:
-                if nxt - now <= DUE_LEAD:
+                if now > nxt + spread(1):
+                    if not _fired_for(fired, "late", nxt) and not ctx.asleep():
+                        fired["late"] = nxt
+                        ctx.send(late_text(nxt, ctx.tz))
+                elif nxt - now <= DUE_LEAD:
                     if not _fired_for(fired, "due", nxt) and not ctx.asleep():
                         fired["due"] = nxt
                         ctx.send(due_text(nxt, ctx.tz))
+                    waits.append(nxt + spread(1) + 1 - now)
                 else:
                     waits.append(nxt - DUE_LEAD - now)
         return max(5, min(waits))
@@ -345,7 +373,7 @@ def stock_line(ctx) -> str:
     if qty > 0:
         return f"💊 Xanax: <b>{qty:,}</b> on the shelf — buy fast"
     nxt = next(iter(restocks(ctx.store["xanax"], 0, ctx.now())), None)
-    return "💊 Xanax: empty" + (f" — restock ~{clock(nxt, ctx.tz)}" if nxt else "")
+    return "💊 Xanax: empty" + (f" — restock {window(nxt, 1, ctx.tz, ctx.now())}" if nxt else "")
 
 
 def status_text(ctx) -> str:
@@ -369,12 +397,14 @@ def status_text(ctx) -> str:
         lines.append(f"Restocked {clock(st['restock_at'], tz)}")
     nxt = restocks(st, qty, now)
     if nxt:
-        lines.append("Next restocks ~" + ", ~".join(clock(r, tz) for r in nxt[:3]))
+        lines.append(f"Next restock: {window(nxt[0], 1, tz, now)}")
+        if len(nxt) > 1:
+            lines.append("Then ~" + ", ~".join(clock(r, tz) for r in nxt[1:3]) + " (±18 min)")
     pl = leave_plan(st, qty, now, _flight(ctx))
     if pl:
         lines += ["", f"🛫 <b>Leave {clock(pl['leave'], tz)}</b> "
                       f"(in {dur(max(int(pl['leave'] - now), 0))}) → land ~{clock(pl['land'], tz)}, "
-                      f"restock ~{clock(pl['restock'], tz)}"]
+                      f"restock {window(pl['restock'], pl['cycles'], tz)}"]
     else:
         lines.append("\nLeave time: waiting for the next sell-out to time it.")
     if cost:
