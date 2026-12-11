@@ -64,11 +64,26 @@ class TrackingTest(unittest.TestCase):
     def test_bootstrap_from_community_model(self):
         model = {"items": {"jap": {"206": {"last": 1000, "soldOut": 1200}}}}
         st = {}
-        X.bootstrap(st, model, 0)
+        X.sync_model(st, model, 0)
         self.assertEqual(st["zero_at"], 1200)
         st = {}
-        X.bootstrap(st, model, 300)
+        X.sync_model(st, model, 300)
         self.assertEqual(st["restock_at"], 1000)
+
+    def test_model_fills_in_a_restock_we_missed(self):
+        # we saw the 10:10 sell-out, then a 1-minute restock slipped past us
+        st = {"zero_at": 10_000, "restock_at": 9_880}
+        model = {"items": {"jap": {"206": {"last": 18_000, "soldOut": 18_070}}}}
+        X.sync_model(st, model, 0)
+        self.assertEqual((st["restock_at"], st["zero_at"]), (18_000, 18_070))
+        # no sell-out reported yet: assume the usual few minutes
+        st = {"zero_at": 10_000}
+        X.sync_model(st, {"items": {"jap": {"206": {"last": 18_000}}}}, 0)
+        self.assertEqual(st["zero_at"], 18_000 + X.SELL_OUT)
+        # same event, model a bit behind our own sighting: leave ours alone
+        st = {"zero_at": 10_000, "restock_at": 9_880}
+        X.sync_model(st, {"items": {"jap": {"206": {"last": 9_900, "soldOut": 10_030}}}}, 0)
+        self.assertEqual((st["restock_at"], st["zero_at"]), (9_880, 10_000))
 
 
 class PlanTest(unittest.TestCase):
@@ -206,6 +221,14 @@ class TripPingsTest(unittest.TestCase):
         X.run(ctx)
         self.assertIn("back in stock", ctx.tg.texts()[2])
 
+    def test_polls_both_feeds_fast_in_japan(self):
+        ctx, feeds = ctx_with()
+        sell_out(ctx, feeds)
+        self.assertFalse(getattr(feeds, "fresh_calls", 0))       # home: normal poll
+        ctx.snapshot = {"travel": {"time_left": 0, "destination": "Japan"}}
+        self.assertEqual(X.run(ctx), X.FAST_POLL)
+        self.assertEqual(feeds.fresh_calls, 1)
+
     def test_watch_abroad_leaves_japan_to_xanax(self):
         ctx, feeds = ctx_with()
         ctx.snapshot = {"travel": {"time_left": 0, "destination": "Japan"}}
@@ -253,6 +276,31 @@ class ViewsTest(unittest.TestCase):
         ctx, feeds = ctx_with(qty=0)
         line = landing.stock_line(ctx, {"dest": "Japan"})
         self.assertIn("Xanax", line)
+
+
+
+class FreshFeedTest(unittest.TestCase):
+    def test_newest_feed_wins_and_is_cached(self):
+        from hans.net import feeds as F
+        calls = []
+
+        def pay(update, qty):
+            return {"stocks": {"jap": {"update": update, "stocks": [
+                {"id": 206, "name": "Xanax", "quantity": qty, "cost": 700_000}]}}}
+
+        def getter(url):
+            calls.append(url)
+            return pay(100, 0) if url == F.PROMBOT_URL else pay(160, 140)
+
+        clock = [1000.0]
+        f = F.Feeds(getter=getter, clock=lambda: clock[0])
+        block = f.country_fresh("jap")
+        self.assertEqual(block["items"][0]["qty"], 140)       # YATA saw it later
+        f.country_fresh("jap")
+        self.assertEqual(len(calls), 2)                       # cached for 15s
+        clock[0] += 16
+        f.country_fresh("jap")
+        self.assertEqual(len(calls), 4)
 
 
 if __name__ == "__main__":

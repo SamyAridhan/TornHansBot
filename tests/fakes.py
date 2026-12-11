@@ -125,6 +125,10 @@ class FakeFeeds:
     def model(self):
         return self._model
 
+    def country_fresh(self, code, max_age=15):
+        self.fresh_calls = getattr(self, "fresh_calls", 0) + 1
+        return (self._stock or {}).get(code) or {}
+
 
 def make_ctx(torn=None, feeds=None, clock=None, legacy=None, state=None):
     d = tempfile.mkdtemp()

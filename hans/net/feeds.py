@@ -33,6 +33,7 @@ class Feeds:
         self._model = (0.0, {})
         self._stock_fail = -1e9
         self._model_fail = -1e9
+        self._fresh: dict = {}
 
     def stock(self) -> dict:
         """Parsed stock {code: {update, items:[...]}}, or {} if both feeds fail."""
@@ -52,6 +53,27 @@ class Feeds:
                 return parsed
         self._stock_fail = now
         return val
+
+    def country_fresh(self, code: str, max_age: float = 15) -> dict:
+        """One country, as fresh as possible: read BOTH feeds and keep whichever
+        saw the shelf most recently. For the few minutes a Xanax restock lasts —
+        one feed can miss a 1-minute restock the other caught."""
+        now = self.clock()
+        at, val = self._fresh.get(code, (0.0, {}))
+        if val and now - at < max_age:
+            return val
+        best: dict = {}
+        for url in (PROMBOT_URL, YATA_URL):
+            try:
+                block = (travel.parse_stock(self.get(url)) or {}).get(code) or {}
+            except Exception:  # noqa: BLE001 — the other feed may still answer
+                continue
+            if block and float(block.get("update") or 0) >= float(best.get("update") or 0):
+                best = block
+        if best:
+            self._fresh[code] = (now, best)
+            return best
+        return val or (self.stock() or {}).get(code) or {}
 
     def model(self) -> dict:
         now = self.clock()

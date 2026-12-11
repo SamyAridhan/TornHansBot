@@ -48,6 +48,8 @@ GRACE = 3 * 60                  # still send "leave now" if we're this late
 SAME_CYCLE = 45 * 60            # two targets closer than this are the same restock
 MAX_CYCLES = 3                  # don't project further than this many restocks
 PRICE_TTL = 30 * 60
+FAST_POLL = 15                  # in/near Japan: restocks can sell out in ~1 min
+FAST_NEAR = 10 * 60             # ...from this long before landing
 HOSPITAL = 60 * 60              # a wrong-type blood bag hospitalises you ~1h
 
 
@@ -81,17 +83,22 @@ def observe(st: dict, qty: int, now: float) -> Optional[str]:
     return ev
 
 
-def bootstrap(st: dict, model: dict, qty: int) -> None:
-    """Fresh state (or after a long gap): seed the last sell-out / restock from
-    the community model so the first leave time doesn't wait for a full cycle."""
-    if st.get("zero_at") or st.get("restock_at"):
-        return
+def sync_model(st: dict, model: dict, qty: int) -> None:
+    """Adopt the community model's last restock / sell-out when it saw one we
+    didn't — a 1-minute restock can fall between our polls. Also seeds a fresh
+    state so the first leave time doesn't wait for a full cycle."""
     e = (((model or {}).get("items") or {}).get(CODE) or {}).get(ITEM_ID) or {}
-    last, sold = e.get("last"), e.get("soldOut")
-    if qty == 0 and sold and (not last or sold >= last):
-        st["zero_at"] = float(sold)
-    elif last:
-        st["restock_at"] = float(last)
+    last, sold = float(e.get("last") or 0), float(e.get("soldOut") or 0)
+    z, r = float(st.get("zero_at") or 0), float(st.get("restock_at") or 0)
+    if last and last > max(r, z) + 60:                 # a restock we never saw
+        st["restock_at"] = last
+        if qty > 0:
+            st["zero_at"] = None
+        else:
+            st["zero_at"] = sold if sold >= last else last + SELL_OUT
+        return
+    if qty == 0 and sold and sold >= last and sold > max(z, r) + 60:
+        st["zero_at"] = sold                           # a sell-out we never saw
 
 
 def delay(st: dict) -> int:
@@ -146,7 +153,9 @@ def cash_needed(cost: int) -> int:
 # --------------------------------------------------------------------------
 # Live data
 # --------------------------------------------------------------------------
-def _item(ctx) -> Optional[dict]:
+def _item(ctx, fresh: bool = False) -> Optional[dict]:
+    if fresh:                                    # both feeds, newest wins, 15s cache
+        return travel.find_item({CODE: ctx.feeds.country_fresh(CODE)}, CODE, NEEDLE)
     return travel.find_item(ctx.feeds.stock() or {}, CODE, NEEDLE)
 
 
@@ -275,17 +284,19 @@ def _fired_for(fired: dict, kind: str, target: int) -> bool:
 def run(ctx) -> float:
     st = ctx.store["xanax"]
     now = ctx.now()
-    it = _item(ctx)
+    on = enabled(ctx)
+    code, tl = _snapshot_travel(ctx)
+    fast = on and code == CODE and tl <= FAST_NEAR
+    it = _item(ctx, fresh=fast)
     if not it:
-        return C.STOCK_POLL
+        return FAST_POLL if fast else C.STOCK_POLL
     qty = int(it.get("qty") or 0)
     ev = observe(st, qty, now)
-    bootstrap(st, ctx.feeds.model(), qty)
-    if not (ctx.settings.get("xanax") or {}).get("on"):
+    sync_model(st, ctx.feeds.model(), qty)
+    if not on:
         return C.STOCK_POLL
     fired = st.setdefault("fired", {})
-    code, tl = _snapshot_travel(ctx)
-    waits = [C.STOCK_POLL]
+    waits = [FAST_POLL if fast else C.STOCK_POLL]
 
     # ---- flying to Japan: what to do before touchdown ------------------
     if code == CODE and tl > 0:
