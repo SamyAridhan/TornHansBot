@@ -276,6 +276,23 @@ def back_text(qty: int) -> str:
 # --------------------------------------------------------------------------
 # Job
 # --------------------------------------------------------------------------
+def _ping(ctx, kind: str, text: str) -> None:
+    """Send (or hold while asleep) — and log it either way, so a missing ping
+    can be traced in the Actions log."""
+    if ctx.asleep():
+        ctx.log(f"xanax: {kind} ping held (asleep)")
+        return
+    ctx.log(f"xanax: {kind} ping sent")
+    ctx.send(text)
+
+
+def _note(ctx, st: dict, msg: str) -> None:
+    """Log the job's view (mode, shelf, next restock) whenever it changes."""
+    if st.get("note") != msg:
+        st["note"] = msg
+        ctx.log(f"xanax: {msg}")
+
+
 def _fired_for(fired: dict, kind: str, target: int) -> bool:
     prev = fired.get(kind)
     return bool(prev) and abs(prev - target) < SAME_CYCLE
@@ -297,15 +314,21 @@ def run(ctx) -> float:
         return C.STOCK_POLL
     fired = st.setdefault("fired", {})
     waits = [FAST_POLL if fast else C.STOCK_POLL]
+    if ev:
+        ctx.log(f"xanax: {ev} (qty {qty})")
+    mode = ("flying" if tl > 0 else "abroad") if code == CODE else ("away" if code or tl > 0 else "home")
+    nx = next(iter(restocks(st, qty, now)), None)
+    _note(ctx, st, f"{mode}, shelf {'empty' if not qty else 'in stock'}, "
+                   f"next restock {clock(nx, 0) + ' UTC' if nx else 'unknown'}")
 
     # ---- flying to Japan: what to do before touchdown ------------------
     if code == CODE and tl > 0:
         arrival = int(now + tl)
         if tl <= PRELAND:
-            if not _fired_for(fired, "preland", arrival) and not ctx.asleep():
+            if not _fired_for(fired, "preland", arrival):
                 fired["preland"] = arrival
                 nxt = next(iter(restocks(st, qty, now + tl)), None)
-                ctx.send(preland_text(qty, nxt, tl, now, ctx.tz))
+                _ping(ctx, "preland", preland_text(qty, nxt, tl, now, ctx.tz))
         else:
             waits.append(tl - PRELAND)
         return max(5, min(waits))
@@ -313,20 +336,19 @@ def run(ctx) -> float:
     # ---- in Japan: restock due / back in stock --------------------------
     if code == CODE:
         if ev == "restocked":
-            if not ctx.asleep():
-                ctx.send(back_text(qty))
+            _ping(ctx, "back-in-stock", back_text(qty))
             fired["due"] = int(now)
         elif qty == 0:
             nxt = next(iter(restocks(st, qty, now)), None)
             if nxt:
                 if now > nxt + spread(1):
-                    if not _fired_for(fired, "late", nxt) and not ctx.asleep():
+                    if not _fired_for(fired, "late", nxt):
                         fired["late"] = nxt
-                        ctx.send(late_text(nxt, ctx.tz))
+                        _ping(ctx, "late", late_text(nxt, ctx.tz))
                 elif nxt - now <= DUE_LEAD:
-                    if not _fired_for(fired, "due", nxt) and not ctx.asleep():
+                    if not _fired_for(fired, "due", nxt):
                         fired["due"] = nxt
-                        ctx.send(due_text(nxt, ctx.tz))
+                        _ping(ctx, "window-open", due_text(nxt, ctx.tz))
                     waits.append(nxt + spread(1) + 1 - now)
                 else:
                     waits.append(nxt - DUE_LEAD - now)
@@ -343,15 +365,16 @@ def run(ctx) -> float:
     if now >= pl["leave"] - 5:
         if now - pl["leave"] <= GRACE and not _fired_for(fired, "leave", target):
             fired["leave"] = target
-            if not ctx.asleep():
-                ctx.send(leave_text(pl, now, ctx.tz, cost))
+            _ping(ctx, "leave-now", leave_text(pl, now, ctx.tz, cost))
         return C.STOCK_POLL
     if now >= pl["leave"] - HEADS_UP:
         if not _fired_for(fired, "headsup", target):
             fired["headsup"] = target
             if not ctx.asleep():
-                ctx.send(headsup_text(pl, now, ctx.tz, cost, _cash_on_hand(ctx),
-                                      _market_low(ctx)))
+                _ping(ctx, "heads-up", headsup_text(pl, now, ctx.tz, cost, _cash_on_hand(ctx),
+                                                    _market_low(ctx)))
+            else:
+                ctx.log("xanax: heads-up ping held (asleep)")
         waits.append(pl["leave"] - 5 - now)
     else:
         waits.append(pl["leave"] - HEADS_UP - now)
