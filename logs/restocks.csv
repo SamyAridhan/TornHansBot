@@ -27717,3 +27717,145 @@ at_utc,country,item,event,qty,empty_to_restock_s
 2026-12-14T06:47:09+00:00,swi,Chamois Plushie,restocked,2490,910
 2026-12-14T06:49:10+00:00,sou,Lion Plushie,sold_out,0,
 2026-12-14T06:52:12+00:00,can,Wolverine Plushie,restocked,2500,849
+2026-12-14T07:01:19+00:00,cay,Stingray Plushie,restocked,2482,1032
+2026-12-14T07:01:19+00:00,uae,Camel Plushie,sold_out,0,
+2026-12-14T07:03:21+00:00,sou,Lion Plushie,restocked,2289,850
+2026-12-14T07:05:24+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T07:05:24+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T07:12:29+00:00,mex,Jaguar Plushie,sold_out,0,
+2026-12-14T07:18:35+00:00,uae,Camel Plushie,restocked,2381,1035
+2026-12-14T07:20:35+00:00,uni,Red Fox Plushie,restocked,2449,911
+2026-12-14T07:21:36+00:00,chi,Panda Plushie,restocked,2336,972
+2026-12-14T07:25:40+00:00,mex,Jaguar Plushie,restocked,2387,790
+2026-12-14T07:25:40+00:00,arg,Monkey Plushie,sold_out,0,
+2026-12-14T07:29:44+00:00,swi,Chamois Plushie,sold_out,0,
+2026-12-14T07:38:52+00:00,cay,Stingray Plushie,sold_out,0,
+2026-12-14T07:39:52+00:00,sou,Lion Plushie,sold_out,0,
+2026-12-14T07:42:54+00:00,arg,Monkey Plushie,restocked,2363,1034
+2026-12-14T07:45:57+00:00,swi,Chamois Plushie,restocked,2474,973
+2026-12-14T07:51:01+00:00,uae,Camel Plushie,sold_out,0,
+2026-12-14T07:53:03+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T07:54:03+00:00,cay,Stingray Plushie,restocked,2500,911
+2026-12-14T07:54:03+00:00,can,Wolverine Plushie,sold_out,0,
+2026-12-14T07:55:04+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T07:57:06+00:00,sou,Lion Plushie,restocked,2474,1034
+2026-12-14T08:01:10+00:00,mex,Jaguar Plushie,sold_out,0,
+2026-12-14T08:04:11+00:00,uae,Camel Plushie,restocked,2424,789
+2026-12-14T08:09:15+00:00,uni,Red Fox Plushie,restocked,2417,972
+2026-12-14T08:09:15+00:00,chi,Panda Plushie,restocked,2396,850
+2026-12-14T08:10:16+00:00,can,Wolverine Plushie,restocked,2425,972
+2026-12-14T08:17:22+00:00,mex,Jaguar Plushie,restocked,2440,972
+2026-12-14T08:20:25+00:00,arg,Monkey Plushie,sold_out,0,
+2026-12-14T08:26:29+00:00,swi,Chamois Plushie,sold_out,0,
+2026-12-14T08:28:31+00:00,sou,Lion Plushie,sold_out,0,
+2026-12-14T08:33:35+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T08:34:36+00:00,swi,Chamois Plushie,restocked,2384,486
+2026-12-14T08:36:38+00:00,cay,Stingray Plushie,sold_out,0,
+2026-12-14T08:36:38+00:00,arg,Monkey Plushie,restocked,2290,973
+2026-12-14T08:36:38+00:00,swi,Chamois Plushie,sold_out,0,
+2026-12-14T08:37:46+00:00,uae,Camel Plushie,sold_out,0,
+2026-12-14T08:40:51+00:00,swi,Chamois Plushie,restocked,2500,
+2026-12-14T08:41:52+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T08:42:52+00:00,sou,Lion Plushie,restocked,2500,861
+2026-12-14T08:47:57+00:00,chi,Panda Plushie,restocked,2500,861
+2026-12-14T08:52:01+00:00,cay,Stingray Plushie,restocked,2500,923
+2026-12-14T08:52:01+00:00,can,Wolverine Plushie,sold_out,0,
+2026-12-14T08:53:04+00:00,uae,Camel Plushie,restocked,2427,917
+2026-12-14T08:56:06+00:00,uni,Red Fox Plushie,restocked,2500,854
+2026-12-14T09:00:11+00:00,mex,Jaguar Plushie,sold_out,0,
+2026-12-14T09:02:18+00:00,arg,Monkey Plushie,sold_out,0,
+2026-12-14T09:08:37+00:00,can,Wolverine Plushie,restocked,2445,995
+2026-12-14T09:08:37+00:00,sou,Lion Plushie,sold_out,0,
+2026-12-14T09:15:54+00:00,mex,Jaguar Plushie,restocked,2500,942
+2026-12-14T09:16:54+00:00,swi,Chamois Plushie,sold_out,0,
+2026-12-14T09:16:54+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T09:18:01+00:00,arg,Monkey Plushie,restocked,2325,942
+2026-12-14T09:22:08+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T09:25:22+00:00,sou,Lion Plushie,restocked,2349,1005
+2026-12-14T09:26:23+00:00,uae,Camel Plushie,sold_out,0,
+2026-12-14T09:31:35+00:00,chi,Panda Plushie,restocked,2310,881
+2026-12-14T09:32:37+00:00,swi,Chamois Plushie,restocked,2448,942
+2026-12-14T09:34:46+00:00,uni,Red Fox Plushie,restocked,2500,758
+2026-12-14T09:40:00+00:00,cay,Stingray Plushie,sold_out,0,
+2026-12-14T09:41:01+00:00,uae,Camel Plushie,restocked,2500,878
+2026-12-14T09:44:13+00:00,arg,Monkey Plushie,sold_out,0,
+2026-12-14T09:50:31+00:00,sou,Lion Plushie,sold_out,0,
+2026-12-14T09:54:47+00:00,mex,Jaguar Plushie,sold_out,0,
+2026-12-14T09:54:47+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T09:55:49+00:00,cay,Stingray Plushie,restocked,2452,948
+2026-12-14T09:55:49+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T09:56:55+00:00,uni,Red Fox Plushie,restocked,2365,
+2026-12-14T09:57:58+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T09:58:59+00:00,arg,Monkey Plushie,restocked,2354,886
+2026-12-14T10:03:13+00:00,cay,Stingray Plushie,sold_out,0,
+2026-12-14T10:04:15+00:00,cay,Stingray Plushie,restocked,1300,
+2026-12-14T10:05:18+00:00,swi,Chamois Plushie,sold_out,0,
+2026-12-14T10:06:19+00:00,sou,Lion Plushie,restocked,2465,947
+2026-12-14T10:07:24+00:00,uae,Camel Plushie,sold_out,0,
+2026-12-14T10:09:29+00:00,can,Wolverine Plushie,sold_out,0,
+2026-12-14T10:09:29+00:00,uni,Red Fox Plushie,restocked,2486,691
+2026-12-14T10:11:37+00:00,mex,Jaguar Plushie,restocked,2417,1009
+2026-12-14T10:11:37+00:00,chi,Panda Plushie,restocked,2500,948
+2026-12-14T10:19:47+00:00,swi,Chamois Plushie,restocked,2500,869
+2026-12-14T10:22:53+00:00,uae,Camel Plushie,restocked,2422,928
+2026-12-14T10:23:58+00:00,can,Wolverine Plushie,restocked,2500,868
+2026-12-14T10:31:15+00:00,arg,Monkey Plushie,sold_out,0,
+2026-12-14T10:32:16+00:00,cay,Stingray Plushie,sold_out,0,
+2026-12-14T10:32:16+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T10:34:18+00:00,sou,Lion Plushie,sold_out,0,
+2026-12-14T10:38:21+00:00,uni,Red Fox Plushie,restocked,1054,364
+2026-12-14T10:39:22+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T10:44:26+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T10:47:28+00:00,uni,Red Fox Plushie,restocked,2416,486
+2026-12-14T10:47:28+00:00,arg,Monkey Plushie,restocked,2338,973
+2026-12-14T10:49:31+00:00,cay,Stingray Plushie,restocked,2407,1034
+2026-12-14T10:49:31+00:00,chi,Panda Plushie,restocked,1,304
+2026-12-14T10:50:31+00:00,sou,Lion Plushie,restocked,2270,973
+2026-12-14T10:51:32+00:00,mex,Jaguar Plushie,sold_out,0,
+2026-12-14T10:51:32+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T10:53:33+00:00,swi,Chamois Plushie,sold_out,0,
+2026-12-14T10:54:34+00:00,uae,Camel Plushie,sold_out,0,
+2026-12-14T11:00:38+00:00,chi,Panda Plushie,restocked,2200,546
+2026-12-14T11:08:45+00:00,mex,Jaguar Plushie,restocked,2443,1033
+2026-12-14T11:08:45+00:00,swi,Chamois Plushie,restocked,2449,911
+2026-12-14T11:09:46+00:00,uae,Camel Plushie,restocked,2477,911
+2026-12-14T11:10:46+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T11:11:48+00:00,can,Wolverine Plushie,sold_out,0,
+2026-12-14T11:19:54+00:00,cay,Stingray Plushie,sold_out,0,
+2026-12-14T11:21:55+00:00,arg,Monkey Plushie,sold_out,0,
+2026-12-14T11:21:55+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T11:24:57+00:00,sou,Lion Plushie,sold_out,0,
+2026-12-14T11:25:58+00:00,uni,Red Fox Plushie,restocked,2480,911
+2026-12-14T11:28:00+00:00,can,Wolverine Plushie,restocked,2458,972
+2026-12-14T11:36:08+00:00,arg,Monkey Plushie,restocked,2477,853
+2026-12-14T11:36:08+00:00,chi,Panda Plushie,restocked,2433,853
+2026-12-14T11:37:09+00:00,cay,Stingray Plushie,restocked,2367,1034
+2026-12-14T11:38:10+00:00,swi,Chamois Plushie,sold_out,0,
+2026-12-14T11:41:11+00:00,sou,Lion Plushie,restocked,2458,974
+2026-12-14T11:42:12+00:00,uae,Camel Plushie,sold_out,0,
+2026-12-14T11:49:18+00:00,mex,Jaguar Plushie,sold_out,0,
+2026-12-14T11:51:20+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T11:53:21+00:00,swi,Chamois Plushie,restocked,2405,911
+2026-12-14T11:57:23+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T11:59:25+00:00,can,Wolverine Plushie,sold_out,0,
+2026-12-14T11:59:25+00:00,uae,Camel Plushie,restocked,2033,1033
+2026-12-14T12:03:27+00:00,sou,Lion Plushie,sold_out,0,
+2026-12-14T12:04:28+00:00,mex,Jaguar Plushie,restocked,2409,909
+2026-12-14T12:07:29+00:00,uni,Red Fox Plushie,restocked,2267,969
+2026-12-14T12:07:29+00:00,jap,Cherry Blossom,sold_out,0,
+2026-12-14T12:08:30+00:00,arg,Monkey Plushie,sold_out,0,
+2026-12-14T12:10:32+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T12:11:32+00:00,uni,Red Fox Plushie,restocked,1683,
+2026-12-14T12:11:32+00:00,chi,Panda Plushie,restocked,2334,849
+2026-12-14T12:13:33+00:00,can,Wolverine Plushie,restocked,2500,848
+2026-12-14T12:16:35+00:00,uae,Camel Plushie,sold_out,0,
+2026-12-14T12:18:36+00:00,swi,Chamois Plushie,sold_out,0,
+2026-12-14T12:19:37+00:00,sou,Lion Plushie,restocked,2500,969
+2026-12-14T12:22:40+00:00,arg,Monkey Plushie,restocked,2452,849
+2026-12-14T12:25:42+00:00,cay,Stingray Plushie,sold_out,0,
+2026-12-14T12:27:43+00:00,haw,Orchid,sold_out,0,
+2026-12-14T12:28:43+00:00,uni,Red Fox Plushie,sold_out,0,
+2026-12-14T12:31:46+00:00,swi,Chamois Plushie,restocked,2500,789
+2026-12-14T12:31:46+00:00,uae,Camel Plushie,restocked,2318,911
+2026-12-14T12:32:47+00:00,chi,Panda Plushie,sold_out,0,
+2026-12-14T12:34:48+00:00,uae,Camel Plushie,sold_out,0,
