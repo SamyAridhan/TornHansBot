@@ -7,11 +7,16 @@ How Xanax stock behaves (3 weeks of community data, Nov-Dec 2026):
 
 You can't land exactly on a restock that far ahead, but you can WAIT abroad
 (parked in hospital with a wrong-type blood bag, so your cash is safe). So we
-aim to land ~25 min before the predicted restock. Replaying this job over 2
-weeks of real Japan restocks: median wait ~23 min, 92% within 45 min (all
-inside the ~1h hospital stay), 4% miss it — vs ~65 min leaving at random.
-Landing later (12 min early) waited less on paper but missed 4x as often,
-and a miss costs a full ~2h cycle.
+aim to land ~30 min before the predicted restock, planning with your LONGEST
+recent Japan flight (airstrip flights vary 2h25-2h34). Two restocks ahead the
+prediction is only good to about -20/+30 min (182 real cycles, Dec 2026), so:
+~4% miss, median wait ~35 min, 91% inside the ~1h hospital stay. Landing 25
+min early missed ~7%; a miss costs a whole ~2h cycle.
+
+Big restocks now sell out in about a minute, so around every predicted
+restock (and whenever you're flying to / waiting in Japan) we poll both feeds
+every 15s — a missed restock leaves the next prediction anchored to an old
+sell-out.
 
 Pings (all skipped while you're asleep):
   home     heads-up 15 min before the leave time (pack list, cash, margin),
@@ -35,21 +40,23 @@ CODE = "jap"
 NEEDLE = "xanax"
 ITEM_ID = "206"
 SLOTS = 18                      # your carry capacity (the 2 blood bags are used up before you buy)
-DEFAULT_FLIGHT = 149 * 60       # Japan by airstrip (2h29)
+DEFAULT_FLIGHT = 154 * 60       # Japan by airstrip, slowest seen (2h34)
 DEFAULT_DELAY = 120 * 60        # sold out -> restock
 MIN_DELAY, MAX_DELAY = 90 * 60, 170 * 60
 BLIP = 30 * 60                  # "restocked" sooner than this after a sell-out = feed noise
 SELL_OUT = 4 * 60               # restock -> sold out again
-LAND_EARLY = 25 * 60            # land this long before the restock, then wait
+LAND_EARLY = 30 * 60            # land this long before the restock, then wait
 HEADS_UP = 15 * 60
 PRELAND = 4 * 60                # pre-landing advice this long before touchdown
-DUE_LEAD = 12 * 60              # abroad: "window open" when the restock window starts
+DUE_LEAD = 15 * 60              # abroad: "window open" when the restock window starts
 GRACE = 3 * 60                  # still send "leave now" if we're this late
 SAME_CYCLE = 45 * 60            # two targets closer than this are the same restock
 MAX_CYCLES = 3                  # don't project further than this many restocks
 PRICE_TTL = 30 * 60
 FAST_POLL = 15                  # in/near Japan: restocks can sell out in ~1 min
-FAST_NEAR = 10 * 60             # ...from this long before landing
+FAST_BEFORE, FAST_AFTER = 25 * 60, 35 * 60   # ...around each predicted restock
+MIN_RESTOCK_QTY = 10            # "restocked 1" = someone selling one back, not a restock
+FLIGHTS_FOR_PLAN = 5            # plan with the slowest of your last N Japan flights
 HOSPITAL = 60 * 60              # a wrong-type blood bag hospitalises you ~1h
 
 
@@ -69,7 +76,7 @@ def observe(st: dict, qty: int, now: float) -> Optional[str]:
         if qty == 0 and prev > 0:
             st["zero_at"] = mid
             ev = "sold_out"
-        elif qty > 0 and prev == 0:
+        elif qty >= MIN_RESTOCK_QTY and prev == 0:
             z = st.get("zero_at")
             if z and mid - z < BLIP:
                 st["zero_at"] = None             # brief zero in the feed, not a sell-out
@@ -79,6 +86,8 @@ def observe(st: dict, qty: int, now: float) -> Optional[str]:
                 st["zero_at"] = None
                 st["restock_at"] = mid
                 ev = "restocked"
+    if 0 < qty < MIN_RESTOCK_QTY and (prev or 0) == 0:
+        qty = 0                                  # stay "empty"
     st["qty"], st["at"] = qty, now
     return ev
 
@@ -130,17 +139,18 @@ def leave_plan(st: dict, qty: int, now: float, flight: int) -> Optional[dict]:
     return None
 
 
-def spread(cycles: int) -> int:
-    """± around a predicted restock: one cycle ahead ~±12 min (sell-out -> restock
-    is 109-131 min, p5-p95); projecting two or more cycles, ~±18 min."""
-    return 12 * 60 if cycles <= 1 else 18 * 60
+def spread(cycles: int) -> tuple:
+    """(early, late) seconds around a predicted restock. One cycle ahead the
+    sell-out -> restock delay is 108-139 min (p5-p95) -> about ±15 min. Two or
+    more cycles ahead: -20/+30 min (182 real cycles)."""
+    return (15 * 60, 15 * 60) if cycles <= 1 else (20 * 60, 30 * 60)
 
 
 def window(r: int, cycles: int, tz: int, now: Optional[float] = None) -> str:
-    """'12:06–12:30 (likely ~12:18)' — a range, because it is one."""
-    sp = spread(cycles)
-    txt = f"{clock(r - sp, tz)}–{clock(r + sp, tz)} (likely ~{clock(r, tz)})"
-    if now is not None and now > r + sp:
+    """'12:03–12:33 (likely ~12:18)' — a range, because it is one."""
+    lo, hi = spread(cycles)
+    txt = f"{clock(r - lo, tz)}–{clock(r + hi, tz)} (likely ~{clock(r, tz)})"
+    if now is not None and now > r + hi:
         txt += " — running late, any minute now"
     return txt
 
@@ -160,8 +170,14 @@ def _item(ctx, fresh: bool = False) -> Optional[dict]:
 
 
 def _flight(ctx) -> int:
-    fl = travel.flight_estimate(ctx.store["travel"].get("flights") or {}, CODE)
-    return int(fl["sec"]) if fl else DEFAULT_FLIGHT
+    """Plan with the SLOWEST of your recent Japan flights: landing a few
+    minutes early costs a few minutes; landing late can miss the restock."""
+    trips = travel._trips(ctx.store["travel"].get("flights") or {}, CODE)
+    if not trips:
+        return DEFAULT_FLIGHT
+    method = trips[-1][1]
+    recent = [t[0] for t in trips if t[1] == method][-FLIGHTS_FOR_PLAN:]
+    return int(max(recent)) if recent else DEFAULT_FLIGHT
 
 
 def _market_low(ctx) -> Optional[int]:
@@ -247,7 +263,7 @@ def preland_text(qty: int, nxt: Optional[int], tl: int, now: float, tz: int) -> 
     if nxt:
         wait = int(nxt - (now + tl))
         when = (f"Next restock between {window(nxt, 1, tz)} — "
-                f"~{dur(max(wait, 0))} after you land, give or take 12 min.")
+                f"~{dur(max(wait, 0))} after you land, give or take 15 min.")
         if wait > HOSPITAL:
             when += " Hospital lasts ~1h, so you may be out before it — that's fine."
     else:
@@ -261,6 +277,17 @@ def due_text(r: int, tz: int) -> str:
     return (f"⏰ <b>Xanax restock window open: {window(r, 1, tz)}</b> — open the Japan shop and keep "
             f"refreshing. The moment it appears: use <b>your own</b> blood bag → buy "
             f"{SLOTS} → fly home.")
+
+
+def missed_text(restock_at: float, now: float, nxt: Optional[int], tz: int,
+                landing: Optional[float]) -> str:
+    gone = max(1, round((now - restock_at) / 60)) if restock_at else None
+    head = (f"❌ <b>Xanax restocked at {clock(restock_at, tz)} and sold out"
+            + (f" in ~{gone} min" if gone else "") + "</b>")
+    if landing:
+        head += f" — before you land ({clock(landing, tz)})."
+    nxt_txt = f"\nNext restock: {window(nxt, 1, tz)}." if nxt else ""
+    return head + nxt_txt + "\nStay put in hospital; I'll ping when the window opens."
 
 
 def late_text(r: int, tz: int) -> str:
@@ -302,8 +329,16 @@ def run(ctx) -> float:
     st = ctx.store["xanax"]
     now = ctx.now()
     on = enabled(ctx)
+    if on and not st.get("xanax_only"):
+        # Samy switched to Xanax runs only (Dec 2026): stop the panda pings once.
+        for r in (ctx.settings["depart"].get("routes") or {}).values():
+            r["enabled"] = False
+        st["xanax_only"] = int(now)
+        ctx.log("xanax: Xanax-only — route (panda) leave pings switched off")
     code, tl = _snapshot_travel(ctx)
-    fast = on and code == CODE and tl <= FAST_NEAR
+    nx0 = next(iter(restocks(st, int(st.get("qty") or 0), now)), None)
+    fast = on and (code == CODE or (nx0 is not None
+                                    and nx0 - FAST_BEFORE <= now <= nx0 + FAST_AFTER))
     it = _item(ctx, fresh=fast)
     if not it:
         return FAST_POLL if fast else C.STOCK_POLL
@@ -314,12 +349,19 @@ def run(ctx) -> float:
         return C.STOCK_POLL
     fired = st.setdefault("fired", {})
     waits = [FAST_POLL if fast else C.STOCK_POLL]
+    if nx0 is not None and now < nx0 - FAST_BEFORE:
+        waits.append(nx0 - FAST_BEFORE - now)
     if ev:
         ctx.log(f"xanax: {ev} (qty {qty})")
     mode = ("flying" if tl > 0 else "abroad") if code == CODE else ("away" if code or tl > 0 else "home")
     nx = next(iter(restocks(st, qty, now)), None)
     _note(ctx, st, f"{mode}, shelf {'empty' if not qty else 'in stock'}, "
                    f"next restock {clock(nx, 0) + ' UTC' if nx else 'unknown'}")
+
+    if ev == "sold_out" and code == CODE and st.get("restock_at"):
+        nxt = next(iter(restocks(st, 0, now)), None)
+        _ping(ctx, "missed", missed_text(st["restock_at"], now, nxt, ctx.tz,
+                                         now + tl if tl > 0 else None))
 
     # ---- flying to Japan: what to do before touchdown ------------------
     if code == CODE and tl > 0:
@@ -341,7 +383,7 @@ def run(ctx) -> float:
         elif qty == 0:
             nxt = next(iter(restocks(st, qty, now)), None)
             if nxt:
-                if now > nxt + spread(1):
+                if now > nxt + spread(1)[1]:
                     if not _fired_for(fired, "late", nxt):
                         fired["late"] = nxt
                         _ping(ctx, "late", late_text(nxt, ctx.tz))
@@ -349,7 +391,7 @@ def run(ctx) -> float:
                     if not _fired_for(fired, "due", nxt):
                         fired["due"] = nxt
                         _ping(ctx, "window-open", due_text(nxt, ctx.tz))
-                    waits.append(nxt + spread(1) + 1 - now)
+                    waits.append(nxt + spread(1)[1] + 1 - now)
                 else:
                     waits.append(nxt - DUE_LEAD - now)
         return max(5, min(waits))

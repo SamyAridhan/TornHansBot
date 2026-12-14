@@ -233,8 +233,9 @@ def on_command(ctx, cmd: Optional[str], arg: str) -> None:
 def _stock(ctx, arg: str) -> None:
     parts = arg.split()
     xan = xanax_job.enabled(ctx)
-    if not parts or (xan and arg.strip().lower() in ("japan", "jap", "xanax", "xan",
-                                                     "japan xanax", "jap xanax")):
+    if not parts or (xan and (travel.code_for(parts[0]) == "jap"
+                              or parts[0].lower() in ("xanax", "xan"))
+                     and (len(parts) == 1 or "xan" in parts[1].lower())):
         show(ctx, "xan" if xan else "travel")
         return
     if parts[0].lower() in ("xanax", "xan"):

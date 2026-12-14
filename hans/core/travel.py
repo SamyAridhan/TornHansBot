@@ -14,7 +14,7 @@ COUNTRIES = {
     "uni": ("United Kingdom", ("uk", "unitedkingdom", "britain", "uni")),
     "arg": ("Argentina", ("argentina", "arg")),
     "swi": ("Switzerland", ("switzerland", "swiss", "swi")),
-    "jap": ("Japan", ("japan", "jap", "jp")),
+    "jap": ("Japan", ("japan", "jap", "jp", "jpn")),
     "chi": ("China", ("china", "chi", "cn")),
     "uae": ("UAE", ("uae", "dubai", "emirates", "unitedarabemirates")),
     "sou": ("South Africa", ("southafrica", "sa", "sou", "africa")),

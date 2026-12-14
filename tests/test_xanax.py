@@ -87,12 +87,12 @@ class TrackingTest(unittest.TestCase):
 
 
 class PlanTest(unittest.TestCase):
-    def test_leave_about_70_min_after_sell_out(self):
+    def test_leave_about_60_min_after_sell_out(self):
         z = 1_800_000_000
         pl = X.leave_plan({"zero_at": z}, 0, z + 60, X.DEFAULT_FLIGHT)
         # restock #1 (z+120m) can't be reached with a 2h29 flight -> #2 (z+244m)
         self.assertEqual(pl["restock"], z + 244 * MIN)
-        self.assertEqual(pl["leave"], z + 70 * MIN)
+        self.assertEqual(pl["leave"], z + 60 * MIN)
         self.assertEqual(pl["land"], pl["restock"] - X.LAND_EARLY)
         self.assertEqual(pl["cycles"], 2)
 
@@ -114,7 +114,7 @@ class HomePingsTest(unittest.TestCase):
     def test_headsup_then_leave_now_once_each(self):
         ctx, feeds = ctx_with()
         z = sell_out(ctx, feeds)
-        leave = z + 70 * MIN
+        leave = z + 60 * MIN
         ctx.clock.t = leave - 16 * MIN
         X.run(ctx)
         self.assertEqual(ctx.tg.sent, [])
@@ -136,7 +136,7 @@ class HomePingsTest(unittest.TestCase):
         torn.payload = dict(torn.payload, money_onhand=5_000_000)
         ctx, feeds = ctx_with(torn=torn)
         z = sell_out(ctx, feeds)
-        ctx.clock.t = z + 70 * MIN - 10 * MIN
+        ctx.clock.t = z + 60 * MIN - 10 * MIN
         X.run(ctx)
         text = ctx.tg.texts()[0]
         self.assertIn("withdraw the rest", text)
@@ -147,7 +147,7 @@ class HomePingsTest(unittest.TestCase):
         # 1_800_000_000 is 16:00 MYT; move to 03:00 MYT with no recent activity
         ctx, feeds = ctx_with(clock=Clock(1_800_000_000 + 11 * 3600))
         z = sell_out(ctx, feeds)
-        ctx.clock.t = z + 70 * MIN
+        ctx.clock.t = z + 60 * MIN
         X.run(ctx)
         self.assertEqual(ctx.tg.sent, [])
 
@@ -155,7 +155,7 @@ class HomePingsTest(unittest.TestCase):
         ctx, feeds = ctx_with()
         z = sell_out(ctx, feeds)
         ctx.snapshot = {"travel": {"time_left": 3600, "destination": "China"}}
-        ctx.clock.t = z + 70 * MIN
+        ctx.clock.t = z + 60 * MIN
         X.run(ctx)
         self.assertEqual(ctx.tg.sent, [])
 
@@ -163,7 +163,7 @@ class HomePingsTest(unittest.TestCase):
         ctx, feeds = ctx_with()
         ctx.settings["xanax"]["on"] = False
         z = sell_out(ctx, feeds)
-        ctx.clock.t = z + 70 * MIN
+        ctx.clock.t = z + 60 * MIN
         X.run(ctx)
         self.assertEqual(ctx.tg.sent, [])
 
@@ -210,13 +210,13 @@ class TripPingsTest(unittest.TestCase):
         X.run(ctx)
         self.assertEqual(len(ctx.tg.sent), 1)
         self.assertIn("window open", ctx.tg.texts()[0])
-        self.assertIn("17:48–18:12", ctx.tg.texts()[0])
-        ctx.clock.t = z + 133 * MIN          # past the window, still empty
+        self.assertIn("17:45–18:15", ctx.tg.texts()[0])
+        ctx.clock.t = z + 137 * MIN          # past the window, still empty
         X.run(ctx)
         X.run(ctx)
         self.assertEqual(len(ctx.tg.sent), 2)
         self.assertIn("running late", ctx.tg.texts()[1])
-        ctx.clock.t = z + 136 * MIN
+        ctx.clock.t = z + 140 * MIN
         feeds.set(1200)
         X.run(ctx)
         self.assertIn("back in stock", ctx.tg.texts()[2])
@@ -301,6 +301,66 @@ class FreshFeedTest(unittest.TestCase):
         clock[0] += 16
         f.country_fresh("jap")
         self.assertEqual(len(calls), 4)
+
+def make_default_flight():
+    ctx, _ = ctx_with()
+    return X._flight(ctx)
+
+
+class Dec14FixesTest(unittest.TestCase):
+    def test_one_pill_is_not_a_restock(self):
+        st = {}
+        X.observe(st, 300, 1000)
+        X.observe(st, 0, 1060)
+        self.assertIsNone(X.observe(st, 1, 1060 + 120 * MIN))
+        self.assertEqual(st["qty"], 0)
+        self.assertTrue(st["zero_at"])
+
+    def test_missed_ping_when_it_sells_out_before_you_land(self):
+        ctx, feeds = ctx_with()
+        z = sell_out(ctx, feeds)
+        ctx.snapshot = {"travel": {"time_left": 3000, "destination": "Japan"}}
+        ctx.clock.t = z + 115 * MIN
+        feeds.set(1700)
+        X.run(ctx)                                  # restocked mid-flight
+        ctx.clock.t += 60
+        feeds.set(0)
+        X.run(ctx)                                  # ...and gone a minute later
+        text = ctx.tg.texts()[-1]
+        self.assertIn("sold out", text)
+        self.assertIn("before you land", text)
+        self.assertIn("Next restock", text)
+
+    def test_panda_pings_switched_off_once(self):
+        ctx, feeds = ctx_with()
+        ctx.settings["depart"]["routes"]["chi"]["enabled"] = True
+        X.run(ctx)
+        self.assertFalse(ctx.settings["depart"]["routes"]["chi"]["enabled"])
+        ctx.settings["depart"]["routes"]["chi"]["enabled"] = True   # you turn it back on
+        X.run(ctx)
+        self.assertTrue(ctx.settings["depart"]["routes"]["chi"]["enabled"])
+
+    def test_fast_poll_around_a_predicted_restock_at_home(self):
+        ctx, feeds = ctx_with()
+        z = sell_out(ctx, feeds)
+        ctx.clock.t = z + 60 * MIN                  # well before the ~z+120 restock
+        X.run(ctx)
+        self.assertFalse(getattr(feeds, "fresh_calls", 0))
+        ctx.clock.t = z + 100 * MIN                 # inside the watch window
+        self.assertEqual(X.run(ctx), X.FAST_POLL)
+        self.assertTrue(feeds.fresh_calls)
+
+    def test_plans_with_slowest_recent_flight(self):
+        ctx, feeds = ctx_with()
+        ctx.store["travel"]["flights"] = {"jap": [
+            [8700, "Airstrip"], [9240, "Airstrip"], [8880, "Airstrip"]]}
+        self.assertEqual(X._flight(ctx), 9240)
+        self.assertEqual(make_default_flight(), X.DEFAULT_FLIGHT)
+
+    def test_stock_jpn_alias(self):
+        ctx, feeds = ctx_with()
+        router.on_command(ctx, *router.parse_command("/stock jpn"))
+        self.assertIn("Japan Xanax", ctx.tg.texts()[-1])
 
 
 if __name__ == "__main__":
