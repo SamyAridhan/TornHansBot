@@ -54,6 +54,7 @@ SAME_CYCLE = 45 * 60            # two targets closer than this are the same rest
 MAX_CYCLES = 3                  # don't project further than this many restocks
 PRICE_TTL = 30 * 60
 FAST_POLL = 15                  # in/near Japan: restocks can sell out in ~1 min
+HOT_POLL = 5                    # waiting in Japan inside the window: every 5s
 FAST_BEFORE, FAST_AFTER = 25 * 60, 35 * 60   # ...around each predicted restock
 MIN_RESTOCK_QTY = 10            # "restocked 1" = someone selling one back, not a restock
 FLIGHTS_FOR_PLAN = 5            # plan with the slowest of your last N Japan flights
@@ -163,9 +164,9 @@ def cash_needed(cost: int) -> int:
 # --------------------------------------------------------------------------
 # Live data
 # --------------------------------------------------------------------------
-def _item(ctx, fresh: bool = False) -> Optional[dict]:
-    if fresh:                                    # both feeds, newest wins, 15s cache
-        return travel.find_item({CODE: ctx.feeds.country_fresh(CODE)}, CODE, NEEDLE)
+def _item(ctx, fresh: bool = False, max_age: float = FAST_POLL) -> Optional[dict]:
+    if fresh:                                    # both feeds, newest wins
+        return travel.find_item({CODE: ctx.feeds.country_fresh(CODE, max_age)}, CODE, NEEDLE)
     return travel.find_item(ctx.feeds.stock() or {}, CODE, NEEDLE)
 
 
@@ -274,9 +275,10 @@ def preland_text(qty: int, nxt: Optional[int], tl: int, now: float, tz: int) -> 
 
 
 def due_text(r: int, tz: int) -> str:
-    return (f"⏰ <b>Xanax restock window open: {window(r, 1, tz)}</b> — open the Japan shop and keep "
-            f"refreshing. The moment it appears: use <b>your own</b> blood bag → buy "
-            f"{SLOTS} → fly home.")
+    return (f"⏰ <b>Xanax restock window open: {window(r, 1, tz)}</b>\n"
+            f"No need to stare at the shop: I'm checking every 5 seconds and will ping "
+            f"🚨 the moment it lands. Keep Torn open on the shop page with your own "
+            f"blood bag ready — then bag → buy {SLOTS} → fly home.")
 
 
 def missed_text(restock_at: float, now: float, nxt: Optional[int], tz: int,
@@ -296,8 +298,8 @@ def late_text(r: int, tz: int) -> str:
 
 
 def back_text(qty: int) -> str:
-    return (f"🟢 <b>Xanax back in stock in Japan!</b> {qty:,} on the shelf — your own "
-            f"blood bag → buy {SLOTS} → fly home. It sells out in ~1–5 min.")
+    return (f"🚨🟢 <b>XANAX IN STOCK NOW</b> — {qty:,} on the shelf\n"
+            f"Own blood bag → buy {SLOTS} → fly home. Go, it can sell out in a minute.")
 
 
 # --------------------------------------------------------------------------
@@ -339,16 +341,18 @@ def run(ctx) -> float:
     nx0 = next(iter(restocks(st, int(st.get("qty") or 0), now)), None)
     fast = on and (code == CODE or (nx0 is not None
                                     and nx0 - FAST_BEFORE <= now <= nx0 + FAST_AFTER))
-    it = _item(ctx, fresh=fast)
+    hot = (fast and code == CODE and tl == 0 and nx0 is not None
+           and nx0 - DUE_LEAD <= now <= nx0 + 40 * 60)
+    it = _item(ctx, fresh=fast, max_age=HOT_POLL if hot else FAST_POLL)
     if not it:
-        return FAST_POLL if fast else C.STOCK_POLL
+        return HOT_POLL if hot else FAST_POLL if fast else C.STOCK_POLL
     qty = int(it.get("qty") or 0)
     ev = observe(st, qty, now)
     sync_model(st, ctx.feeds.model(), qty)
     if not on:
         return C.STOCK_POLL
     fired = st.setdefault("fired", {})
-    waits = [FAST_POLL if fast else C.STOCK_POLL]
+    waits = [HOT_POLL if hot else FAST_POLL if fast else C.STOCK_POLL]
     if nx0 is not None and now < nx0 - FAST_BEFORE:
         waits.append(nx0 - FAST_BEFORE - now)
     if ev:

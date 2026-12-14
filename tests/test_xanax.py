@@ -219,7 +219,16 @@ class TripPingsTest(unittest.TestCase):
         ctx.clock.t = z + 140 * MIN
         feeds.set(1200)
         X.run(ctx)
-        self.assertIn("back in stock", ctx.tg.texts()[2])
+        self.assertIn("IN STOCK NOW", ctx.tg.texts()[2])
+
+    def test_polls_every_5s_inside_the_window_in_japan(self):
+        ctx, feeds = ctx_with()
+        z = sell_out(ctx, feeds)
+        ctx.snapshot = {"travel": {"time_left": 0, "destination": "Japan"}}
+        ctx.clock.t = z + 70 * MIN
+        self.assertEqual(X.run(ctx), X.FAST_POLL)          # waiting, window not open
+        ctx.clock.t = z + 110 * MIN
+        self.assertEqual(X.run(ctx), X.HOT_POLL)           # inside the window
 
     def test_polls_both_feeds_fast_in_japan(self):
         ctx, feeds = ctx_with()
