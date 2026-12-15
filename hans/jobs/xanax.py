@@ -457,8 +457,9 @@ def stock_line(ctx) -> str:
 
 
 def status_text(ctx) -> str:
-    """/xanax: everything about the next run on one screen."""
-    it = _item(ctx)
+    """/stock, /xanax: everything about the next run on one screen — read live
+    (both feeds, ≤5s old), since a restock can be gone in 15 seconds."""
+    it = _item(ctx, fresh=True, max_age=HOT_POLL) or _item(ctx)
     if not it:
         return "💊 Japan Xanax: no stock data right now — try again in a minute."
     st, now, tz = ctx.store["xanax"], ctx.now(), ctx.tz
@@ -469,7 +470,10 @@ def status_text(ctx) -> str:
         shelf = f"🔴 Sold out since {clock(st['zero_at'], tz)}"
     else:
         shelf = "🔴 Sold out"
-    upd = int((((ctx.feeds.stock() or {}).get(CODE)) or {}).get("update") or 0)
+    try:
+        upd = int(float(ctx.feeds.country_fresh(CODE, HOT_POLL).get("update") or 0))
+    except Exception:  # noqa: BLE001
+        upd = 0
     if upd and now - upd < 6 * 3600:
         shelf += f" <i>(seen {dur(max(int(now - upd), 0))} ago)</i>"
     lines = [f"💊 <b>Japan Xanax</b> — ${cost:,} each", shelf]
