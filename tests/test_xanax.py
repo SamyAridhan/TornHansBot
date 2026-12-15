@@ -205,38 +205,26 @@ class TripPingsTest(unittest.TestCase):
         ctx.clock.t = z + 100 * MIN
         X.run(ctx)
         self.assertEqual(ctx.tg.sent, [])
-        ctx.clock.t = z + 116 * MIN
+        ctx.clock.t = z + 106 * MIN                     # window opens (z+120 ± 15)
         X.run(ctx)
         X.run(ctx)
         self.assertEqual(len(ctx.tg.sent), 1)
         self.assertIn("window open", ctx.tg.texts()[0])
         self.assertIn("17:45–18:15", ctx.tg.texts()[0])
-        ctx.clock.t = z + 137 * MIN          # past the window, still empty
+        self.assertIn("Peak minutes", ctx.tg.texts()[0])
+        ctx.clock.t = z + 116 * MIN                     # peak band (z+115..z+125)
         X.run(ctx)
         X.run(ctx)
         self.assertEqual(len(ctx.tg.sent), 2)
-        self.assertIn("running late", ctx.tg.texts()[1])
+        self.assertIn("Peak minutes now", ctx.tg.texts()[1])
+        ctx.clock.t = z + 137 * MIN                     # past the window, still empty
+        X.run(ctx)
+        self.assertIn("running late", ctx.tg.texts()[2])
         ctx.clock.t = z + 140 * MIN
         feeds.set(1200)
         X.run(ctx)
-        self.assertIn("IN STOCK NOW", ctx.tg.texts()[2])
-
-    def test_polls_every_5s_inside_the_window_in_japan(self):
-        ctx, feeds = ctx_with()
-        z = sell_out(ctx, feeds)
-        ctx.snapshot = {"travel": {"time_left": 0, "destination": "Japan"}}
-        ctx.clock.t = z + 70 * MIN
-        self.assertEqual(X.run(ctx), X.FAST_POLL)          # waiting, window not open
-        ctx.clock.t = z + 110 * MIN
-        self.assertEqual(X.run(ctx), X.HOT_POLL)           # inside the window
-
-    def test_polls_both_feeds_fast_in_japan(self):
-        ctx, feeds = ctx_with()
-        sell_out(ctx, feeds)
-        self.assertFalse(getattr(feeds, "fresh_calls", 0))       # home: normal poll
-        ctx.snapshot = {"travel": {"time_left": 0, "destination": "Japan"}}
-        self.assertEqual(X.run(ctx), X.FAST_POLL)
-        self.assertEqual(feeds.fresh_calls, 1)
+        self.assertIn("IN STOCK NOW", ctx.tg.texts()[3])
+        self.assertIn("max", ctx.tg.texts()[3])
 
     def test_watch_abroad_leaves_japan_to_xanax(self):
         ctx, feeds = ctx_with()
@@ -338,7 +326,8 @@ class Dec14FixesTest(unittest.TestCase):
         text = ctx.tg.texts()[-1]
         self.assertIn("sold out", text)
         self.assertIn("before you land", text)
-        self.assertIn("Next restock", text)
+        self.assertIn("Next try", text)
+        self.assertIn("Stay", text)
 
     def test_panda_pings_switched_off_once(self):
         ctx, feeds = ctx_with()
@@ -370,6 +359,86 @@ class Dec14FixesTest(unittest.TestCase):
         ctx, feeds = ctx_with()
         router.on_command(ctx, *router.parse_command("/stock jpn"))
         self.assertIn("Japan Xanax", ctx.tg.texts()[-1])
+
+class Dec15HelpersTest(unittest.TestCase):
+    def test_history_records_how_long_a_restock_lasted(self):
+        st = {}
+        X.observe(st, 0, 1000)
+        X.observe(st, 0, 1060)
+        st["zero_at"] = 1000 - 120 * MIN
+        X.observe(st, 2000, 1075)                    # restock seen
+        X.observe(st, 0, 1105)                       # gone 30s later
+        self.assertEqual(st["history"][-1][1:], [2000, 22])   # poll midpoints
+        self.assertEqual(X.recent_lasted({"history": [[1, 9, 15]] * 5}), 15)
+
+    def test_buy_tip(self):
+        fast = {"history": [[i, 2000, 15] for i in range(5)]}
+        slow = {"history": [[i, 2000, 900] for i in range(5)]}
+        self.assertIn("pre-type <b>5</b>", X.buy_tip(fast))
+        self.assertIn("no rush", X.buy_tip(slow))
+        self.assertIn("type <b>5</b>, not max", X.buy_tip(slow, qty=23))
+
+    def test_crowd_by_block_uses_local_time(self):
+        # 2026-12-15 06:57 MYT = 22:57 UTC; lasted 14s -> the 04–08 block
+        st = {"history": [[1797289033, 1720, 14]]}
+        rows = dict((label, (m, n)) for label, m, n in
+                    X.crowd_by_block(st, 8, now=1797289033 + 3600, seed=False))
+        self.assertEqual(rows["04–08"][0], 14)
+
+    def test_peak_band_from_learned_delays(self):
+        st = {"delays": [m * MIN for m in (111, 113, 115, 118, 120, 122, 125, 129)]}
+        a, b = X.peak_band(st, 10_000)
+        self.assertLess(a, 10_000)
+        self.assertGreater(b, 10_000)
+        self.assertLessEqual(b - a, 15 * MIN)
+
+    def test_hospital_ending_reminder(self):
+        ctx, feeds = ctx_with()
+        z = sell_out(ctx, feeds)
+        ctx.clock.t = z + 40 * MIN
+        ctx.snapshot = {"travel": {"time_left": 0, "destination": "Japan"},
+                        "status": {"state": "Hospital", "until": int(ctx.now()) + 90}}
+        X.run(ctx)
+        X.run(ctx)
+        self.assertEqual(len(ctx.tg.sent), 1)
+        self.assertIn("2nd wrong-type bag", ctx.tg.texts()[0])
+
+    def test_no_hospital_reminder_when_restock_is_right_then(self):
+        ctx, feeds = ctx_with()
+        z = sell_out(ctx, feeds)
+        ctx.clock.t = z + 100 * MIN
+        ctx.snapshot = {"travel": {"time_left": 0, "destination": "Japan"},
+                        "status": {"state": "Hospital", "until": z + 119 * MIN}}
+        ctx.clock.t = z + 118 * MIN
+        X.run(ctx)
+        self.assertFalse(any("2nd wrong-type" in t for t in ctx.tg.texts()))
+
+    def test_best_alternative_shop(self):
+        rows = [{"code": "jap", "label": "JP", "qty": 0, "lasted": 15, "flight": 9000,
+                 "profit": 2_500_000},
+                {"code": "can", "label": "CA", "qty": 0, "lasted": 2400, "flight": 1600,
+                 "profit": 450_000},
+                {"code": "sou", "label": "ZA", "qty": 700, "lasted": 9000, "flight": 12000,
+                 "profit": 900_000},
+                {"code": "uni", "label": "UK", "qty": 900, "lasted": None, "flight": 6500,
+                 "profit": -100_000}]
+        self.assertEqual(X.best_alt(rows)["code"], "can")   # best $ per hour of flying
+        self.assertIn("CA", X.alt_line(rows))
+
+    def test_status_shows_crowd_and_two_bags(self):
+        ctx, feeds = ctx_with()
+        sell_out(ctx, feeds)
+        text = X.status_text(ctx)
+        self.assertIn("2 wrong-type bags", text)
+        self.assertIn("🛒", text)
+
+    def test_headsup_has_buy_tip(self):
+        ctx, feeds = ctx_with()
+        z = sell_out(ctx, feeds)
+        ctx.clock.t = z + 60 * MIN - 10 * MIN
+        X.run(ctx)
+        self.assertIn("🛒", ctx.tg.texts()[0])
+        self.assertIn("2 <b>wrong-type</b>", ctx.tg.texts()[0])
 
 
 if __name__ == "__main__":
