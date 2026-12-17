@@ -116,3 +116,4 @@ departed_utc,landed_utc,country,item,method,flight_s,hint,hint_kind,shelf_at_lan
 2026-12-16T12:27:59+00:00,2026-12-16T15:07:59+00:00,chi,Panda Plushie,Airstrip,9600,no,,in_stock,2323,
 2026-12-17T00:10:57+00:00,2026-12-17T02:47:57+00:00,chi,Panda Plushie,Airstrip,9420,no,,in_stock,290,
 2026-12-17T06:59:47+00:00,2026-12-17T09:38:47+00:00,chi,Panda Plushie,Airstrip,9540,no,,in_stock,282,
+2026-12-17T12:40:19+00:00,2026-12-17T15:17:19+00:00,chi,Panda Plushie,Airstrip,9420,no,,empty,0,2026-12-17T15:26:37+00:00
