@@ -92,8 +92,9 @@ class PlanTest(unittest.TestCase):
         pl = X.leave_plan({"zero_at": z}, 0, z + 60, X.DEFAULT_FLIGHT)
         # restock #1 (z+120m) can't be reached with a 2h29 flight -> #2 (z+244m)
         self.assertEqual(pl["restock"], z + 244 * MIN)
-        self.assertEqual(pl["leave"], z + 60 * MIN)
-        self.assertEqual(pl["land"], pl["restock"] - X.LAND_EARLY)
+        self.assertEqual(pl["leave"], z + 244 * MIN - X.land_early() - X.DEFAULT_FLIGHT)
+        self.assertAlmostEqual(pl["leave"], z + 60 * MIN, delta=2 * MIN)
+        self.assertEqual(pl["land"], pl["restock"] - X.land_early())
         self.assertEqual(pl["cycles"], 2)
 
     def test_right_after_restock(self):
@@ -114,7 +115,7 @@ class HomePingsTest(unittest.TestCase):
     def test_headsup_then_leave_now_once_each(self):
         ctx, feeds = ctx_with()
         z = sell_out(ctx, feeds)
-        leave = z + 60 * MIN
+        leave = X.leave_plan(ctx.store["xanax"], 0, ctx.now(), X._flight(ctx))["leave"]
         ctx.clock.t = leave - 16 * MIN
         X.run(ctx)
         self.assertEqual(ctx.tg.sent, [])
@@ -210,7 +211,9 @@ class TripPingsTest(unittest.TestCase):
         X.run(ctx)
         self.assertEqual(len(ctx.tg.sent), 1)
         self.assertIn("window open", ctx.tg.texts()[0])
-        self.assertIn("17:45–18:15", ctx.tg.texts()[0])
+        lo, hi = X.spread(1)
+        self.assertIn(f"{X.clock(z + 120 * MIN - lo, 8)}–{X.clock(z + 120 * MIN + hi, 8)}",
+                      ctx.tg.texts()[0])
         self.assertIn("Peak minutes", ctx.tg.texts()[0])
         ctx.clock.t = z + 116 * MIN                     # peak band (z+115..z+125)
         X.run(ctx)
@@ -359,6 +362,41 @@ class Dec14FixesTest(unittest.TestCase):
         ctx, feeds = ctx_with()
         router.on_command(ctx, *router.parse_command("/stock jpn"))
         self.assertIn("Japan Xanax", ctx.tg.texts()[-1])
+
+class SelfCalibrationTest(unittest.TestCase):
+    def test_scores_its_own_predictions(self):
+        st = {}
+        X.observe(st, 500, 0)
+        X.observe(st, 0, 60)                       # sell-out at ~30
+        made = st["zero_at"]
+        p1, p2 = st["pending"][0][1], st["pending"][0][2]
+        X.observe(st, 2000, made + 125 * MIN)      # first restock, 5 min late
+        self.assertEqual(st["err1"], [int(made + 125 * MIN - 30 - p1)])
+        X.observe(st, 0, made + 126 * MIN)
+        X.observe(st, 2000, made + 240 * MIN)      # second restock
+        self.assertEqual(len(st["err2"]), 1)
+        self.assertEqual(st["pending"], [st["pending"][-1]] if st["pending"] else [])
+
+    def test_windows_follow_its_misses(self):
+        wide = {"err1": [-1500, 1500] * 60, "err2": [-2400, 2400] * 60}
+        tight = {"err1": [-300, 300] * 60, "err2": [-600, 600] * 60}
+        X.calibrate(wide)
+        w = X.spread(1)
+        X.calibrate(tight)
+        t = X.spread(1)
+        self.assertGreater(w[0], t[0])
+        self.assertEqual(t, (8 * 60, 8 * 60))     # never narrower than ±8 min
+        self.assertEqual(X.land_early(), 25 * 60)  # floor
+        X.calibrate(wide)
+        self.assertEqual(X.land_early(), 40 * 60)  # ceiling
+        X.calibrate({})                            # back to the seed for other tests
+
+    def test_seeded_windows_match_the_study(self):
+        X.calibrate({})
+        lo, hi = X.spread(1)
+        self.assertTrue(9 * 60 <= lo <= 13 * 60 and 9 * 60 <= hi <= 13 * 60, (lo, hi))
+        self.assertTrue(28 * 60 <= X.land_early() <= 33 * 60)
+
 
 class Dec15HelpersTest(unittest.TestCase):
     def test_history_records_how_long_a_restock_lasted(self):

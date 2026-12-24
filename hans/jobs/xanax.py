@@ -29,6 +29,15 @@ Pings (all skipped while you're asleep):
            stay-or-go advice when it sells out, and "hospital ends soon" so
            you can use the 2nd wrong-type bag before you're exposed.
 
+Learning: Hans keeps score of its own predictions. At every sell-out it
+writes down where it expects the next two restocks; when they land it logs
+the miss. Windows, the "peak minutes" and how early to land all come from
+the last ~120 of those misses (seeded with 71/61 from Dec 13-24), so they
+re-tune themselves if Torn changes the timer. An 11-day study found nothing
+else that predicts better: time of day, restock size, sell-out speed and
+the previous delay all scored the same as "2h after it sells out" — the
+game adds ~±10 min of randomness that can't be learned.
+
 Every ping carries buying advice from how fast recent restocks sold out
 (they went from 2-11 min on Dec 13 to ~15 s on Dec 15: with "max" a partial
 shelf fails the whole order, so type 5 when it's nearly gone). /stock adds a
@@ -53,7 +62,7 @@ DEFAULT_DELAY = 120 * 60        # sold out -> restock
 MIN_DELAY, MAX_DELAY = 90 * 60, 170 * 60
 BLIP = 30 * 60                  # "restocked" sooner than this after a sell-out = feed noise
 SELL_OUT = 4 * 60               # restock -> sold out again
-LAND_EARLY = 30 * 60            # land this long before the restock, then wait
+LAND_EARLY = 30 * 60            # default; land_early() learns it from Hans's own misses
 HEADS_UP = 15 * 60
 PRELAND = 4 * 60                # pre-landing advice this long before touchdown
 DUE_LEAD = 15 * 60              # abroad: "window open" when the restock window starts
@@ -69,6 +78,11 @@ FLIGHTS_FOR_PLAN = 5            # plan with the slowest of your last N Japan fli
 HOSPITAL = 60 * 60              # a wrong-type blood bag hospitalises you ~1h
 HOSP_WARN = 2 * 60              # "hospital ends in ~2 min" lead
 HISTORY = 300                   # restocks kept for the crowd meter
+ERR_KEEP = 120                  # own prediction misses kept for the windows
+# Hans's own prediction misses (seconds, actual - predicted), replayed on Dec 13-24:
+# one restock ahead (from a sell-out) and two ahead (what the leave time uses).
+SEED_ERR1 = [457, 62, -428, 272, -202, 358, -561, -776, 95, 128, 394, 3, 268, 350, -6, -666, 207, -193, 251, -595, 422, -558, -171, -553, -350, 113, -107, -707, 562, -481, 934, 725, 280, -308, -80, -611, -276, -259, -172, -523, -36, -464, 381, -72, -77, 656, -633, -409, -123, -53, 75, -677, -16, 115, 30, 922, 377, 70, 183, -341, 9, 564, -550, 475, 13, 626, -55, 98, 629, -25, 543]
+SEED_ERR2 = [572, -283, -144, 237, -184, -1259, -791, 472, 959, 424, 126, 288, -428, 32, 266, 673, -475, -380, -895, -607, -1028, 856, -168, -36, -70, -1, 1258, 349, -1122, 19, 454, 478, 2251, 2107, -1494, -211, -1238, -1425, -1252, -222, 257, 669, 1154, -400, -1362, -1600, -1527, -720, 26, 84, 1111, 267, -440, 30, -175, 266, 270, 637, 281, 1257, 1772]
 SMALL_BUY = 5                   # what to type when the shelf is nearly empty
 STD_JAPAN_MIN = 225             # standard-ticket flight, to scale the others
 OTHER_SHOPS = (("can", "🇨🇦 Canada", 41), ("uni", "🇬🇧 UK", 159),
@@ -101,6 +115,7 @@ def observe(st: dict, qty: int, now: float) -> Optional[str]:
             if cur and 0 < mid - cur["at"] < 40 * 60:
                 st["history"] = (st.get("history") or [])[-(HISTORY - 1):] + [
                     [int(cur["at"]), int(cur["qty"]), int(mid - cur["at"])]]
+            record_prediction(st, mid)
             ev = "sold_out"
         elif qty >= MIN_RESTOCK_QTY and prev == 0:
             z = st.get("zero_at")
@@ -108,10 +123,11 @@ def observe(st: dict, qty: int, now: float) -> Optional[str]:
                 st["zero_at"] = None             # brief zero in the feed, not a sell-out
             else:
                 if z and MIN_DELAY <= mid - z <= MAX_DELAY:
-                    st["delays"] = (st.get("delays", []) + [int(mid - z)])[-30:]
+                    st["delays"] = (st.get("delays", []) + [int(mid - z)])[-60:]
                 st["zero_at"] = None
                 st["restock_at"] = mid
                 st["cur"] = {"at": mid, "qty": qty}
+                score_restock(st, mid)
                 ev = "restocked"
     if 0 < qty < MIN_RESTOCK_QTY and (prev or 0) == 0:
         qty = 0                                  # stay "empty"
@@ -138,20 +154,66 @@ def sync_model(st: dict, model: dict, qty: int) -> None:
 
 
 def delay(st: dict) -> int:
-    d = sorted((st.get("delays") or [])[-12:])
+    """Median sell-out -> restock delay over the last 50 (beat the last 12 in
+    the Dec 13-24 test: 10.9 vs 11.5 min mean miss two restocks ahead)."""
+    d = sorted((st.get("delays") or [])[-50:])
     return d[len(d) // 2] if len(d) >= 3 else DEFAULT_DELAY
 
 
+# --------------------------------------------------------------------------
+# Self-calibration: Hans scores its own predictions
+# --------------------------------------------------------------------------
+_cal = {"e1": list(SEED_ERR1), "e2": list(SEED_ERR2)}
+
+
+def calibrate(st: dict) -> None:
+    """Point the windows at this state's own misses (topped up with the seed
+    until there are ERR_KEEP of them)."""
+    for k, seed in (("e1", SEED_ERR1), ("e2", SEED_ERR2)):
+        own = list(st.get("err" + k[1]) or [])
+        _cal[k] = (seed + own)[-ERR_KEEP:]
+
+
+def _q(v: list, p: float) -> float:
+    v = sorted(v)
+    return v[min(len(v) - 1, max(0, int(p * len(v))))] if v else 0
+
+
+def record_prediction(st: dict, made: float) -> None:
+    """At a sell-out: note where we expect the next two restocks."""
+    nxt = restocks(st, 0, made)
+    if len(nxt) >= 2:
+        pend = [p for p in (st.get("pending") or []) if made - p[0] < 7 * 3600]
+        st["pending"] = (pend + [[int(made), nxt[0], nxt[1], 0]])[-3:]
+
+
+def score_restock(st: dict, at: float) -> None:
+    """At a restock: log how far off the pending predictions were."""
+    keep = []
+    for made, p1, p2, seen in st.get("pending") or []:
+        seen += 1
+        if seen == 1 and abs(at - p1) < 45 * 60:
+            st["err1"] = (st.get("err1") or [])[-(ERR_KEEP - 1):] + [int(at - p1)]
+        if seen == 2:
+            if abs(at - p2) < 60 * 60:
+                st["err2"] = (st.get("err2") or [])[-(ERR_KEEP - 1):] + [int(at - p2)]
+            continue
+        keep.append([made, p1, p2, seen])
+    st["pending"] = keep
+
+
+def land_early() -> int:
+    """How early to land: past the 5th-percentile early miss two restocks out,
+    plus 6 min for your flight and reaction, kept within 25-40 min."""
+    return int(min(40 * 60, max(25 * 60, -_q(_cal["e2"], 0.05) + 6 * 60)))
+
+
 def peak_band(st: dict, r: int) -> tuple:
-    """(start, end) of the middle half of past sell-out -> restock delays,
-    centred on the prediction `r` — where to really focus."""
-    d = sorted(st.get("delays") or [])
-    med = delay(st)
-    if len(d) >= 6:
-        lo, hi = d[len(d) // 4], d[(3 * len(d)) // 4]
-    else:
-        lo, hi = med - 5 * 60, med + 5 * 60
-    return int(r - (med - lo)), int(r + (hi - med))
+    """(start, end) where the middle half of Hans's own one-restock-ahead
+    misses landed, around the prediction `r` — where to really focus."""
+    v = _cal["e1"]
+    lo, hi = min(_q(v, 0.25), -3 * 60), max(_q(v, 0.75), 3 * 60)
+    return int(r + lo), int(r + hi)
 
 
 # --------------------------------------------------------------------------
@@ -235,7 +297,7 @@ def restocks(st: dict, qty: int, now: float) -> list:
 def leave_plan(st: dict, qty: int, now: float, flight: int) -> Optional[dict]:
     """Next catchable restock and when to take off for it."""
     for i, r in enumerate(restocks(st, qty, now)):
-        leave = r - LAND_EARLY - flight
+        leave = r - land_early() - flight
         if leave >= now - GRACE:
             return {"restock": r, "leave": int(leave), "land": int(leave + flight),
                     "cycles": i + 1, "sold_at": st.get("zero_at")}
@@ -243,10 +305,13 @@ def leave_plan(st: dict, qty: int, now: float, flight: int) -> Optional[dict]:
 
 
 def spread(cycles: int) -> tuple:
-    """(early, late) seconds around a predicted restock. One cycle ahead the
-    sell-out -> restock delay is 108-139 min (p5-p95) -> about ±15 min. Two or
-    more cycles ahead: -20/+30 min (182 real cycles)."""
-    return (15 * 60, 15 * 60) if cycles <= 1 else (20 * 60, 30 * 60)
+    """(early, late) seconds around a predicted restock: the 5th-95th
+    percentile of Hans's own misses (one restock ahead ~±11 min, two ahead
+    ~-24/+22 on Dec 13-24), kept within sane bounds."""
+    v = _cal["e1"] if cycles <= 1 else _cal["e2"]
+    lo = min(30 * 60, max(8 * 60, -_q(v, 0.05)))
+    hi = min(35 * 60, max(8 * 60, _q(v, 0.95)))
+    return int(lo), int(hi)
 
 
 def window(r: int, cycles: int, tz: int, now: Optional[float] = None) -> str:
@@ -525,6 +590,7 @@ def _fired_for(fired: dict, kind: str, target: int) -> bool:
 
 def run(ctx) -> float:
     st = ctx.store["xanax"]
+    calibrate(st)
     now = ctx.now()
     on = enabled(ctx)
     if on and not st.get("xanax_only"):
@@ -676,6 +742,7 @@ def status_text(ctx) -> str:
     if not it:
         return "💊 Japan Xanax: no stock data right now — try again in a minute."
     st, now, tz = ctx.store["xanax"], ctx.now(), ctx.tz
+    calibrate(st)
     qty, cost = int(it.get("qty") or 0), int(it.get("cost") or 0)
     if qty:
         shelf = f"🟢 <b>{qty:,}</b> on the shelf — it goes in 1–5 min"
@@ -696,7 +763,9 @@ def status_text(ctx) -> str:
     if nxt:
         lines.append(f"Next restock: {window(nxt[0], 1, tz, now)}")
         if len(nxt) > 1:
-            lines.append("Then ~" + ", ~".join(clock(r, tz) for r in nxt[1:3]) + " (±18 min)")
+            lo, hi = spread(2)
+            lines.append("Then ~" + ", ~".join(clock(r, tz) for r in nxt[1:3])
+                         + f" (−{lo // 60}/+{hi // 60} min)")
     pl = leave_plan(st, qty, now, _flight(ctx))
     if pl:
         lines += ["", f"🛫 <b>Leave {clock(pl['leave'], tz)}</b> "
@@ -709,7 +778,11 @@ def status_text(ctx) -> str:
     lines += ["🎒 Empty Blood Bag + 2 wrong-type bags · revives off",
               "🛒 " + buy_tip(st, qty if qty else None),
               f"<i>Restock ≈ {delay(st) // 60} min after it sells out"
-              f"{'' if len(st.get('delays') or []) >= 3 else ' (community data)'}.</i>"]
+              f"{'' if len(st.get('delays') or []) >= 3 else ' (community data)'}. "
+              f"Windows learned from {len(_cal['e1'])} of my own predictions "
+              f"(typical miss ~{secs(_q([abs(x) for x in _cal['e1']], 0.5))} one restock ahead, "
+              f"~{secs(_q([abs(x) for x in _cal['e2']], 0.5))} two ahead); "
+              f"landing {land_early() // 60} min early.</i>"]
     rows = crowd_by_block(st, tz, now=now)
     if rows:
         lines += ["", "👥 <b>Crowd</b> — how long restocks lasted (last 7 days):"]
